@@ -4,21 +4,61 @@ from __future__ import annotations
 
 from typing import Any
 
+from whatsapp_platform.infrastructure.mikrotik.tools.interfaces import select_wan_interfaces
+
+# Error/drop ratios (per packet) — interface counters are cumulative since boot, so they
+# are judged relative to the traffic they carried instead of as absolute counts.
+_ERR_RATIO_CLEAN = 0.0001  # 0.01%
+_DROP_RATIO_CLEAN = 0.001  # 0.1%
+_ERR_RATIO_MINOR = 0.001  # 0.1%
+_DROP_RATIO_MINOR = 0.01  # 1%
+
+_STATUS_LEVELS = (
+    (90, "HEALTHY", "🟢"),
+    (75, "GOOD", "🟡"),
+    (60, "WARNING", "🟠"),
+    (0, "CRITICAL", "🔴"),
+)
+_STATUS_RANK = {name: rank for rank, (_, name, _) in enumerate(_STATUS_LEVELS)}
+_STATUS_EMOJI = {name: emoji for _, name, emoji in _STATUS_LEVELS}
+
+
+def is_invalid_drop_rule(rule: dict[str, Any]) -> bool:
+    """True for an active drop rule matching connection-state=invalid."""
+    return rule.get("action") == "drop" and "invalid" in str(rule.get("connection_state") or "").lower()
+
+
+def _status_for_score(score: int) -> str:
+    for threshold, name, _ in _STATUS_LEVELS:
+        if score >= threshold:
+            return name
+    return "CRITICAL"
+
+
+def _worse(a: str, b: str) -> str:
+    return a if _STATUS_RANK[a] >= _STATUS_RANK[b] else b
+
 
 def calculate_health_score(metrics: dict[str, Any]) -> dict[str, Any]:
     """Calculate transparent 0-100 Network Health Score based on weighted metrics.
 
     Weights:
-    - System Health (CPU, Uptime): 20%
+    - System Health (CPU): 20%
     - WAN Health (Link Status): 25%
-    - Interface Health (Errors/Drops): 15%
+    - Interface Health (Errors/Drops ratio): 15%
     - Firewall Status: 15%
     - DNS Status: 10%
     - DHCP Status: 5%
     - Resource Storage/RAM: 10%
+
+    Some conditions override the weighted status regardless of score:
+    - WAN uplink detected but down -> CRITICAL
+    - No firewall filter rules at all -> at most WARNING
     """
     scores: dict[str, float] = {}
     details: dict[str, str] = {}
+    issues: list[str] = []
+    status_floor = "HEALTHY"  # best status still allowed after overrides
 
     system = metrics.get("system")
     interfaces = metrics.get("interfaces", [])
@@ -43,24 +83,23 @@ def calculate_health_score(metrics: dict[str, Any]) -> dict[str, Any]:
         details["system"] = "UNKNOWN"
 
     # 2. WAN Health (25%)
-    wan_iface = None
-    for iface in interfaces:
-        name = iface.get("name", "").lower()
-        if iface.get("running") and (
-            "wan" in name or "ether1" in name or "internet" in name or iface.get("type") == "pppoe-out"
-        ):
-            wan_iface = iface
-            break
-
-    if wan_iface:
-        scores["wan"] = 25.0
-        details["wan"] = f"Link UP ({wan_iface.get('name')})"
+    wan_ifaces = select_wan_interfaces(interfaces)
+    if wan_ifaces:
+        up = [i for i in wan_ifaces if i.get("running")]
+        if up:
+            scores["wan"] = 25.0
+            details["wan"] = f"Link UP ({', '.join(i.get('name', '?') for i in up)})"
+        else:
+            names = ", ".join(i.get("name", "?") for i in wan_ifaces)
+            scores["wan"] = 0.0
+            details["wan"] = f"WAN DOWN ({names})"
+            issues.append(f"WAN DOWN ({names}) — kemungkinan internet terputus")
+            status_floor = _worse(status_floor, "CRITICAL")
     elif interfaces:
-        # Check any running interface
         running_count = sum(1 for iface in interfaces if iface.get("running"))
         if running_count > 0:
             scores["wan"] = 20.0
-            details["wan"] = f"{running_count} interface aktif"
+            details["wan"] = f"WAN tidak teridentifikasi ({running_count} interface aktif)"
         else:
             scores["wan"] = 5.0
             details["wan"] = "Tidak ada interface aktif"
@@ -68,38 +107,49 @@ def calculate_health_score(metrics: dict[str, Any]) -> dict[str, Any]:
         scores["wan"] = 0.0
         details["wan"] = "UNKNOWN"
 
-    # 3. Interface Health (15%) - Errors and Drops
+    # 3. Interface Health (15%) - Errors and Drops relative to traffic
+    active_ifaces = [i for i in interfaces if i.get("running") and i.get("enabled", True)]
     if interfaces:
         total_errors = sum(
-            iface.get("health", {}).get("rx_errors", 0) + iface.get("health", {}).get("tx_errors", 0)
-            for iface in interfaces
+            i.get("health", {}).get("rx_errors", 0) + i.get("health", {}).get("tx_errors", 0)
+            for i in active_ifaces
         )
         total_drops = sum(
-            iface.get("health", {}).get("rx_drops", 0) + iface.get("health", {}).get("tx_drops", 0)
-            for iface in interfaces
+            i.get("health", {}).get("rx_drops", 0) + i.get("health", {}).get("tx_drops", 0)
+            for i in active_ifaces
         )
-        if total_errors == 0 and total_drops < 100:
+        total_packets = sum(
+            i.get("traffic", {}).get("rx_packets", 0) + i.get("traffic", {}).get("tx_packets", 0)
+            for i in active_ifaces
+        )
+        if total_packets > 0:
+            err_ratio = total_errors / total_packets
+            drop_ratio = total_drops / total_packets
+        else:
+            # No traffic to compare against: any error at all is suspicious.
+            err_ratio = 1.0 if total_errors else 0.0
+            drop_ratio = 1.0 if total_drops else 0.0
+
+        summary = f"{total_errors} err ({err_ratio:.4%}), {total_drops} drop ({drop_ratio:.3%})"
+        if err_ratio < _ERR_RATIO_CLEAN and drop_ratio < _DROP_RATIO_CLEAN:
             scores["interface"] = 15.0
-            details["interface"] = "Bersih dari error/packet drop"
-        elif total_errors < 10 and total_drops < 1000:
+            details["interface"] = f"Bersih dari error/packet drop ({summary})"
+        elif err_ratio < _ERR_RATIO_MINOR and drop_ratio < _DROP_RATIO_MINOR:
             scores["interface"] = 10.0
-            details["interface"] = f"Minor error/drops ({total_errors} err, {total_drops} drop)"
+            details["interface"] = f"Minor error/drops ({summary})"
         else:
             scores["interface"] = 4.0
-            details["interface"] = f"Banyak error/drop ({total_errors} err, {total_drops} drop)"
+            details["interface"] = f"Banyak error/drop ({summary})"
+            issues.append(f"Rasio error/drop interface tinggi ({summary})")
     else:
         scores["interface"] = 0.0
         details["interface"] = "UNKNOWN"
 
     # 4. Firewall (15%) - Basic protection check
     if firewall and isinstance(firewall, list):
-        has_drop_invalid = any(
-            r.get("action") == "drop" and "invalid" in str(r.get("comment", "")).lower()
-            for r in firewall if not r.get("disabled")
-        )
-        has_input_rules = any(
-            r.get("chain") == "input" for r in firewall if not r.get("disabled")
-        )
+        active_rules = [r for r in firewall if not r.get("disabled")]
+        has_drop_invalid = any(is_invalid_drop_rule(r) for r in active_rules)
+        has_input_rules = any(r.get("chain") == "input" for r in active_rules)
         if has_input_rules and has_drop_invalid:
             scores["firewall"] = 15.0
             details["firewall"] = "Filter rules & invalid drops aktif"
@@ -110,8 +160,10 @@ def calculate_health_score(metrics: dict[str, Any]) -> dict[str, Any]:
             scores["firewall"] = 7.0
             details["firewall"] = "Rules minimal atau default"
     elif firewall == []:
-        scores["firewall"] = 5.0
-        details["firewall"] = "Tidak ada filter rules (perhatian)"
+        scores["firewall"] = 0.0
+        details["firewall"] = "Tidak ada filter rules"
+        issues.append("Tidak ada firewall filter rule — router tidak terlindungi")
+        status_floor = _worse(status_floor, "WARNING")
     else:
         scores["firewall"] = 0.0
         details["firewall"] = "UNKNOWN"
@@ -160,24 +212,13 @@ def calculate_health_score(metrics: dict[str, Any]) -> dict[str, Any]:
         details["resources"] = "UNKNOWN"
 
     total_score = round(sum(scores.values()))
-
-    if total_score >= 90:
-        status = "HEALTHY"
-        status_emoji = "🟢"
-    elif total_score >= 75:
-        status = "GOOD"
-        status_emoji = "🟡"
-    elif total_score >= 60:
-        status = "WARNING"
-        status_emoji = "🟠"
-    else:
-        status = "CRITICAL"
-        status_emoji = "🔴"
+    status = _worse(_status_for_score(total_score), status_floor)
 
     return {
         "score": total_score,
         "status": status,
-        "status_emoji": status_emoji,
+        "status_emoji": _STATUS_EMOJI[status],
         "category_scores": scores,
         "details": details,
+        "issues": issues,
     }

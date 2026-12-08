@@ -237,6 +237,7 @@ class Container(IContainer):
         mikrotik_tool_executor = MikroTikToolExecutor(
             toolbox=network_toolbox,
             permission_checker=network_perm_checker,
+            rate_guard=network_rate_guard,
         )
 
         self.register(MikroTikRestClient, mikrotik_client)

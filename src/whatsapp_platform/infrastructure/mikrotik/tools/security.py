@@ -6,6 +6,8 @@ from typing import Any
 
 from whatsapp_platform.infrastructure.mikrotik.client import MikroTikRestClient
 
+_MANAGEMENT_SERVICES = ("winbox", "ssh", "www", "www-ssl", "api", "api-ssl")
+
 
 async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
     """Perform a read-only security assessment of MikroTik router configuration.
@@ -17,6 +19,9 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
     4. User Accounts & Management (/user)
     """
     findings: list[dict[str, Any]] = []
+    # Checks that could not run. A failed check must never read as "clean": the
+    # report is flagged incomplete instead of silently keeping a perfect score.
+    incomplete_checks: list[str] = []
     base_score = 100
 
     # -------------------------------------------------------------
@@ -57,8 +62,8 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
                     base_score -= 10
 
                 # Unrestricted management interfaces
-                if name in ("winbox", "ssh", "www", "api") and not address:
-                    severity = "CRITICAL" if name in ("winbox", "api") else "HIGH"
+                if name in _MANAGEMENT_SERVICES and not address:
+                    severity = "CRITICAL" if name in ("winbox", "api", "api-ssl") else "HIGH"
                     penalty = 15 if severity == "CRITICAL" else 10
                     findings.append({
                         "title": f"Management service '{name}' is open to all IPs",
@@ -72,14 +77,8 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
                     })
                     base_score -= penalty
 
-    except Exception as exc:
-        findings.append({
-            "title": "Could not inspect IP services",
-            "severity": "INFO",
-            "evidence": str(exc),
-            "explanation": "Service query endpoint was unavailable or restricted.",
-            "recommendation": "Verify user permission has `read` policy on RouterOS.",
-        })
+    except Exception:
+        incomplete_checks.append("services")
 
     # -------------------------------------------------------------
     # 2. DNS Remote Requests (Open Resolver Check)
@@ -102,7 +101,7 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
             })
             base_score -= 10
     except Exception:
-        pass
+        incomplete_checks.append("dns")
 
     # -------------------------------------------------------------
     # 3. Firewall Filter Rules Assessment
@@ -115,12 +114,16 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
             r.get("disabled") == "true" or r.get("disabled") is True
         )]
 
+        # A "default drop" must catch NEW traffic: a rule limited to
+        # connection-state (e.g. "drop invalid") does not protect the router.
         input_drop_all = any(
-            r.get("chain") == "input" and r.get("action") in ("drop", "reject")
+            r.get("chain") == "input"
+            and r.get("action") in ("drop", "reject")
+            and not r.get("connection-state")
             for r in active_rules
         )
         has_invalid_drop = any(
-            r.get("action") == "drop" and "invalid" in str(r.get("comment", "")).lower()
+            r.get("action") == "drop" and "invalid" in str(r.get("connection-state") or "").lower()
             for r in active_rules
         )
 
@@ -156,9 +159,8 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
             })
             base_score -= 5
 
-
     except Exception:
-        pass
+        incomplete_checks.append("firewall")
 
     # -------------------------------------------------------------
     # 4. User Accounts Check
@@ -184,8 +186,7 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
                 })
                 base_score -= 10
     except Exception:
-        pass
-
+        incomplete_checks.append("users")
 
     final_score = max(0, min(100, base_score))
 
@@ -196,10 +197,14 @@ async def security_audit(client: MikroTikRestClient) -> dict[str, Any]:
         if any(f["severity"] == sev for f in findings):
             highest_severity = sev
             break
+    if incomplete_checks and highest_severity in ("CLEAN", "INFO"):
+        highest_severity = "INCOMPLETE"
 
     return {
         "security_score": final_score,
         "highest_severity": highest_severity,
         "total_findings": len(findings),
         "findings": findings,
+        "complete": not incomplete_checks,
+        "incomplete_checks": incomplete_checks,
     }

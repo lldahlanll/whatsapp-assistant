@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from whatsapp_platform.features.network.permission import NetworkPermissionChecker
+from whatsapp_platform.features.network.rate_guard import NetworkRateGuard
 from whatsapp_platform.infrastructure.mikrotik.toolbox import NetworkToolbox
 
 if TYPE_CHECKING:
@@ -25,9 +26,11 @@ def _clean_dhcp_leases(raw_leases: Any) -> dict[str, Any]:
     for lease in raw_leases:
         if not isinstance(lease, dict):
             continue
+        # Leases arrive normalized by tools/dhcp.py (snake_case keys); raw RouterOS
+        # keys are kept as a fallback only.
         ip = lease.get("address") or lease.get("active-address") or ""
-        mac = lease.get("mac-address") or lease.get("active-mac-address") or ""
-        host = lease.get("host-name") or lease.get("comment") or ""
+        mac = lease.get("mac_address") or lease.get("mac-address") or lease.get("active-mac-address") or ""
+        host = lease.get("hostname") or lease.get("host-name") or lease.get("comment") or ""
         status = lease.get("status") or ("bound" if lease.get("active-address") else "unknown")
         entry: dict[str, Any] = {"ip": ip, "mac": mac, "hostname": host, "status": status}
         if lease.get("server"):
@@ -69,7 +72,9 @@ def _clean_firewall_report(report: Any) -> dict[str, Any]:
             clean_nat.append({
                 "chain": n.get("chain"),
                 "action": n.get("action"),
-                "to_addresses": n.get("to-addresses"),
+                "to_addresses": n.get("to_addresses") or n.get("to-addresses"),
+                "to_ports": n.get("to_ports") or n.get("to-ports"),
+                "disabled": n.get("disabled", False),
                 "comment": n.get("comment", ""),
             })
 
@@ -97,6 +102,18 @@ def _clean_routes_report(routes: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
+_TOOL_RATE_INTENTS: dict[str, str] = {
+    "mikrotik_get_health": "NETWORK_HEALTH",
+    "mikrotik_get_traffic": "NETWORK_TRAFFIC",
+    "mikrotik_get_dhcp_leases": "NETWORK_DHCP",
+    "mikrotik_audit_security": "NETWORK_SECURITY",
+    "mikrotik_get_firewall": "NETWORK_FIREWALL",
+    "mikrotik_get_routes": "NETWORK_ROUTES",
+    "mikrotik_get_logs": "NETWORK_LOGS",
+    "mikrotik_get_connections": "NETWORK_GENERAL",
+}
+
+
 class MikroTikToolExecutor:
     """Dispatches tool calls requested by LLM to NetworkToolbox methods."""
 
@@ -104,9 +121,11 @@ class MikroTikToolExecutor:
         self,
         toolbox: NetworkToolbox,
         permission_checker: NetworkPermissionChecker,
+        rate_guard: NetworkRateGuard | None = None,
     ) -> None:
         self._toolbox = toolbox
         self._permission_checker = permission_checker
+        self._rate_guard = rate_guard
 
     @property
     def is_enabled(self) -> bool:
@@ -150,6 +169,16 @@ class MikroTikToolExecutor:
                 "status": "error",
                 "error": "Fitur MikroTik sedang dinonaktifkan pada konfigurasi sistem.",
             })
+
+        # 3. Rate Guard — same per-user buckets as the !network command
+        intent = _TOOL_RATE_INTENTS.get(tool_name)
+        if self._rate_guard is not None and intent is not None:
+            if not await self._rate_guard.check_and_record(user_jid_str, intent):
+                logger.warning("MikroTik tool call rate limited", tool=tool_name, user=user_jid_str)
+                return json.dumps({
+                    "status": "error",
+                    "error": "Rate limit tercapai untuk data router. Minta pengguna menunggu sebentar.",
+                })
 
         logger.info(
             "Executing MikroTik tool call from LLM",
