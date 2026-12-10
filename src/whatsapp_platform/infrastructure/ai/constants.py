@@ -228,6 +228,8 @@ FINANCE_KEYWORDS: set[str] = {
     "rekening", "akun", "top up", "topup", "isi saldo", "tambah saldo", "setor", "deposit",
     "harga", "nominal", "biaya", "tarif", "ongkir", "tagihan", "riwayat", "histori", "history", "laporan",
     "koreksi", "revisi",
+    # Bentuk turunan/kolokial yang tidak tertangkap aturan imbuhan di bawah.
+    "bayaran", "jualan", "belanjaan", "nyetor", "nyatet", "nyatat",
 }
 
 NETWORK_KEYWORDS: set[str] = {
@@ -235,8 +237,37 @@ NETWORK_KEYWORDS: set[str] = {
     "firewall", "jaringan", "putus", "gangguan", "sinyal", "lemot", "gaada sinyal",
     "indihome", "biznet", "myrepublic", "astinet", "health", "cpu", "speed",
     "traffic", "interface", "port", "dhcp", "dns", "uptime", "restart", "reboot",
-    "speedtest", "routeros"
+    "speedtest", "routeros", "terputus",
 }
+
+# ── Pencocokan kata kunci ─────────────────────────────────────────────────────
+# Kata dicocokkan utuh, bukan potongan ("ruang" tidak memuat "uang", "report" tidak memuat "port").
+# Imbuhan bahasa Indonesia yang wajar tetap dikenali: akhiran (saldonya, beliin, uangku) untuk semua
+# kata, awalan (dibayar, membeli, dihapus) hanya untuk kata kerja di bawah. Awalan sengaja tidak
+# berlaku untuk kata benda/kata network: "menghargai", "terlambat", "keputusan" bukan soal uang/jaringan.
+_PREFIXABLE_FINANCE_WORDS: frozenset[str] = frozenset({
+    "bayar", "beli", "catat", "catet", "transfer", "jual", "setor", "belanja", "utang",
+    "koreksi", "revisi", "deposit", "topup",
+})
+_PREFIXABLE_ACTION_VERBS: frozenset[str] = frozenset({
+    "ubah", "ganti", "koreksi", "revisi", "edit", "hapus", "batalkan", "batal",
+})
+_PREFIX = r"(?:di|me|mem|men|meng|meny|ter|ber|pem|pen|peng)?"
+_SUFFIX = r"(?:kan|in|nya|ku|mu|lah|kah){0,2}"
+
+
+def _keyword_pattern(words: set[str] | frozenset[str], prefixable: frozenset[str] = frozenset()) -> re.Pattern[str]:
+    """Regex satu kata/frasa kunci utuh, dengan akhiran (dan awalan untuk kata di ``prefixable``)."""
+    alternatives = []
+    for word in sorted(words, key=len, reverse=True):
+        body = r"[\s-]+".join(re.escape(part) for part in word.split())
+        alternatives.append(f"{_PREFIX}{body}" if word in prefixable else body)
+    return re.compile(rf"\b(?:{'|'.join(alternatives)}){_SUFFIX}\b", re.IGNORECASE)
+
+
+_FINANCE_KEYWORD_PATTERN = _keyword_pattern(FINANCE_KEYWORDS, _PREFIXABLE_FINANCE_WORDS)
+_NETWORK_KEYWORD_PATTERN = _keyword_pattern(NETWORK_KEYWORDS)
+_FINANCE_ACTION_VERB_PATTERN = _keyword_pattern(_FINANCE_ACTION_VERBS, _PREFIXABLE_ACTION_VERBS)
 
 
 def classify_intent(text: str) -> IntentType:
@@ -245,15 +276,15 @@ def classify_intent(text: str) -> IntentType:
         return "chat"
 
     lower = text.lower()
-    has_finance = any(kw in lower for kw in FINANCE_KEYWORDS)
-    has_network = any(kw in lower for kw in NETWORK_KEYWORDS)
+    has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower))
+    has_network = bool(_NETWORK_KEYWORD_PATTERN.search(lower))
 
     if not has_finance:
         if bool(_TRANSFER_SHORTCUT.search(lower)):
             has_finance = True
         else:
             has_amount = bool(_AMOUNT_PATTERN.search(lower))
-            has_verb = any(verb in lower for verb in _FINANCE_ACTION_VERBS) or bool(
+            has_verb = bool(_FINANCE_ACTION_VERB_PATTERN.search(lower)) or bool(
                 TRANSFER_VERB_PATTERN.search(lower)
             )
             if has_amount and has_verb:
