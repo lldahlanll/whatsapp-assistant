@@ -1,6 +1,8 @@
 """Application Lifecycle runner managing startup and graceful shutdown."""
 
 import asyncio
+import logging
+import os
 import signal
 import sys
 from importlib.metadata import version as _pkg_version
@@ -8,6 +10,7 @@ from importlib.metadata import version as _pkg_version
 import structlog
 import uvicorn
 
+from whatsapp_platform.application.interfaces.event_bus import IEventBus
 from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
 from whatsapp_platform.application.services.feature_registry import FeatureRegistry
 from whatsapp_platform.container import Container
@@ -16,6 +19,7 @@ from whatsapp_platform.features.commands import CommandsFeature
 from whatsapp_platform.features.messaging import MessagingFeature
 from whatsapp_platform.features.scheduler import SchedulerFeature
 from whatsapp_platform.features.session import SessionFeature
+from whatsapp_platform.features.session.watchdog import ConnectionWatchdog
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.logging.setup import setup_logging
 from whatsapp_platform.presentation.api.app import create_api_app
@@ -23,6 +27,21 @@ from whatsapp_platform.presentation.api.app import create_api_app
 logger = structlog.get_logger()
 
 _APP_VERSION = _pkg_version("whatsapp-platform")
+
+# Batas waktu shutdown sebelum hard exit saat watchdog meminta restart.
+_RESTART_STOP_TIMEOUT_SECONDS = 20.0
+
+
+def _hard_exit(code: int) -> None:
+    """Keluar paksa setelah log di-flush.
+
+    Thread worker Neonize bukan daemon dan baru selesai jika context Go dibatalkan, jadi keluar
+    normal bisa menggantung selamanya dan supervisor (Docker/systemd) tidak pernah me-restart.
+    """
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 class Application:
@@ -41,6 +60,20 @@ class Application:
         self.container = Container(self.settings)
         self._running = False
         self._api_task: asyncio.Task[None] | None = None
+        self._watchdog: ConnectionWatchdog | None = None
+        # Diisi jika proses harus keluar agar supervisor me-restart-nya (lihat main()).
+        self.exit_code: int | None = None
+
+    def request_restart(self, code: int = 1) -> None:
+        """Minta main() menghentikan aplikasi lalu keluar dengan ``code``."""
+        self.exit_code = code
+
+    async def _on_whatsapp_dead(self, down_seconds: float) -> None:
+        logger.critical(
+            "WhatsApp unreachable — exiting so the supervisor restarts the bot",
+            down_seconds=round(down_seconds, 1),
+        )
+        self.request_restart(1)
 
     async def start(self) -> None:
         """Start WhatsApp Platform Application."""
@@ -67,7 +100,19 @@ class Application:
         feature_registry.register(AIFeature())
         feature_registry.register(SchedulerFeature())
 
+        # Dibuat sebelum fitur diinisialisasi: SessionFeature langsung connect, dan event QR
+        # pertama harus sudah terpantau agar menunggu scan QR tidak dianggap koneksi mati.
+        self._watchdog = ConnectionWatchdog(
+            self.container.resolve(IMessagingGateway),  # type: ignore[type-abstract]
+            on_dead=self._on_whatsapp_dead,
+            timeout_seconds=self.settings.session_watchdog_timeout_seconds,
+            awaiting_pairing=self.settings.pairing_method == "code"
+            and bool(self.settings.pairing_phone_number),
+        )
+        self._watchdog.subscribe(self.container.resolve(IEventBus))  # type: ignore[type-abstract]
+
         await feature_registry.initialize_all(self.container)
+        self._watchdog.start()
 
         for warning in self.settings.mikrotik_security_warnings():
             logger.warning("MikroTik config berisiko", detail=warning, env=self.settings.app_env)
@@ -105,6 +150,9 @@ class Application:
             return
 
         logger.info("Stopping WhatsApp Platform Application...")
+
+        if self._watchdog is not None:
+            await self._watchdog.stop()
 
         if self._api_task and not self._api_task.done():
             self._api_task.cancel()
@@ -151,7 +199,7 @@ async def main() -> None:
     try:
         await app.start()
 
-        while app._running:
+        while app._running and app.exit_code is None:
             await asyncio.sleep(1)
 
     except (KeyboardInterrupt, SystemExit):
@@ -162,6 +210,15 @@ async def main() -> None:
         )
         await app.stop()
         sys.exit(1)
+
+    if app.exit_code is not None:
+        try:
+            await asyncio.wait_for(app.stop(), timeout=_RESTART_STOP_TIMEOUT_SECONDS)
+        except TimeoutError:
+            logger.error("Shutdown timed out before restart — forcing exit")
+        except Exception as exc:
+            logger.error("Error during shutdown before restart", error=str(exc), exc_info=True)
+        _hard_exit(app.exit_code)
 
 
 if __name__ == "__main__":

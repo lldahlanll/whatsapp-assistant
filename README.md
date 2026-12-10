@@ -64,7 +64,8 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - Semua via perintah `!group`, `!kick`, `!add`, `!promote`, `!demote`, `!setname`, `!invitelink`
 
 ### 🌐 REST API (FastAPI)
-- `GET /health` — Health check
+- `GET /health` — Liveness check
+- `GET /health/ready` — Readiness: 200 hanya jika terhubung ke WhatsApp
 - `POST /api/messages/send` — Kirim pesan teks
 - `GET /api/session/status` — Status sesi WhatsApp
 - `GET /api/groups` — Daftar group

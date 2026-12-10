@@ -31,6 +31,7 @@ cp .env.example .env
 | `SESSION_NAME` | `default_session` | Nama identifikasi sesi WhatsApp |
 | `PAIRING_METHOD` | `qr` | Metode pairing: `qr` (scan QR) atau `code` (pairing code) |
 | `PAIRING_PHONE_NUMBER` | _(kosong)_ | Nomor telepon untuk pairing code, format: `628xxxxxxxxxx` |
+| `SESSION_WATCHDOG_TIMEOUT_SECONDS` | `300` | Jika WhatsApp terputus lebih lama dari ini (detik), proses keluar dengan kode 1 agar Docker/systemd me-restart bot. Tidak berlaku saat menunggu scan QR/pairing. `0` = nonaktif |
 
 **Catatan:**
 - Gunakan `PAIRING_METHOD=qr` untuk scan QR Code di terminal
@@ -65,7 +66,8 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 
 | Method | Endpoint | Deskripsi |
 |---|---|---|
-| `GET` | `/health` | Health check |
+| `GET` | `/health` | Liveness: proses API hidup |
+| `GET` | `/health/ready` | Readiness: 200 hanya jika terhubung ke WhatsApp, selain itu 503 |
 | `GET` | `/docs` | Swagger/OpenAPI documentation |
 | `POST` | `/api/messages/send` | Kirim pesan teks |
 | `GET` | `/api/session/status` | Status sesi WhatsApp |

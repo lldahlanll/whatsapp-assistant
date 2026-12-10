@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     pairing_phone_number: str = Field(
         default="", description="Target phone number when PAIRING_METHOD='code'"
     )
+    session_watchdog_timeout_seconds: int = Field(
+        default=300,
+        ge=0,
+        description=(
+            "Jika WhatsApp terputus lebih lama dari ini (detik), proses keluar dengan kode 1 agar "
+            "Docker/systemd me-restart bot. Tidak berlaku saat menunggu scan QR/pairing. 0 = mati."
+        ),
+    )
 
     database_url: str = Field(
         default="sqlite+aiosqlite:///./storage/session.db",

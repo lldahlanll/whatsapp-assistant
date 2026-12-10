@@ -26,6 +26,16 @@ services:
       - app_storage:/app/storage
       # Logs
       - app_logs:/app/logs
+    # Hanya penanda di `docker compose ps` (unhealthy = WhatsApp tidak terhubung); Docker tidak me-restart
+    # container karena healthcheck. Restart otomatis datang dari watchdog di aplikasi (lihat
+    # SESSION_WATCHDOG_TIMEOUT_SECONDS) yang membuat proses keluar sehingga `restart: unless-stopped` berlaku.
+    # Butuh API_ENABLED=true. Selama menunggu scan QR status-nya juga unhealthy.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/health/ready', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     networks:
       - wa_net
 

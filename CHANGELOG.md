@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Bot tidak lagi mati diam-diam saat WhatsApp terputus**: watchdog koneksi membuat proses keluar dengan
+  kode 1 jika WhatsApp terputus lebih dari `SESSION_WATCHDOG_TIMEOUT_SECONDS` (default 300 detik), sehingga
+  Docker/systemd me-restart bot. Menunggu scan QR/pairing tidak dihitung. Sebelumnya reconnect menyerah
+  setelah ±1 menit, tapi proses tetap hidup sehingga tidak pernah di-restart.
+- `GET /health/ready` kini mengembalikan 503 jika WhatsApp tidak terhubung; `docker-compose.yml` punya
+  `healthcheck` yang memakainya.
+
 ### Added
 - **Memori AI per pengguna**: fakta yang diminta diingat (lewat `!ai ingat <fakta>` atau kalimat seperti
   "tolong ingat ya ...", "panggil aku ...") disimpan di SQLite (`user_memory`) dan disuntikkan ke system prompt.
