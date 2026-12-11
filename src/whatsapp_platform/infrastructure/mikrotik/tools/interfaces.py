@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -59,44 +60,61 @@ async def get_interfaces(client: MikroTikRestClient) -> list[dict[str, Any]]:
     return results
 
 
+_TUNNEL_WAN_TYPES = ("pppoe-out", "lte", "l2tp-out", "sstp-out", "ovpn-out", "pptp-out")
+_WAN_NAME_PATTERN = re.compile(r"wan|internet|isp")
+_ETHER1_PATTERN = re.compile(r"^ether1(?![0-9])")
+
+
+def select_wan_interfaces(interfaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the interfaces that most likely carry the internet uplink.
+
+    Candidates are ranked in tiers and only the best tier present is returned, so an
+    uplink that rides on another port (pppoe-out1 over ether1) is judged by the
+    uplink itself rather than by the physical port underneath it:
+
+    1. dial-out / cellular uplinks (pppoe-out, lte, ...)
+    2. interfaces named like an uplink (``wan``, ``internet``, ``isp``)
+    3. ``ether1`` itself (RouterOS default WAN port), never ``ether10``-``ether19``
+
+    Disabled interfaces are ignored; running state is NOT a filter, so a WAN that
+    is down is still returned (and can be reported as down).
+    """
+    enabled = [i for i in interfaces if i.get("enabled", True)]
+    tiers = (
+        [i for i in enabled if i.get("type") in _TUNNEL_WAN_TYPES],
+        [i for i in enabled if _WAN_NAME_PATTERN.search(str(i.get("name", "")).lower())],
+        [i for i in enabled if _ETHER1_PATTERN.match(str(i.get("name", "")).lower())],
+    )
+    for tier in tiers:
+        if tier:
+            return tier
+    return []
+
+
 async def get_interface_traffic(
     client: MikroTikRestClient,
     interface_name: str | None = None,
 ) -> dict[str, Any]:
-    """Retrieve traffic / bandwidth metrics for interfaces.
+    """Retrieve cumulative traffic counters (bytes since boot/reset) for interfaces.
 
-    If interface_name is None, attempts to detect WAN (or returns top active interfaces).
+    If interface_name is None, returns the detected WAN uplink(s); when no uplink can be
+    identified, returns the running interfaces.
     """
     interfaces = await get_interfaces(client)
 
-    target_interfaces = interfaces
     if interface_name:
-        target_interfaces = [
-            iface for iface in interfaces if iface["name"].lower() == interface_name.lower()
-        ]
+        wanted = interface_name.lower()
+        target_interfaces = [iface for iface in interfaces if iface["name"].lower() == wanted]
         if not target_interfaces:
-            # Try partial match
-            target_interfaces = [
-                iface for iface in interfaces if interface_name.lower() in iface["name"].lower()
-            ]
-
-    # If no specific interface specified, prioritize running WAN / ether1 / pppoe / bridge
-    if not interface_name:
-        wan_candidates = [
-            iface for iface in interfaces
-            if iface["running"] and (
-                "wan" in iface["name"].lower()
-                or "ether1" in iface["name"].lower()
-                or "internet" in iface["name"].lower()
-                or iface["type"] in ("pppoe-out", "ether")
-            )
+            target_interfaces = [iface for iface in interfaces if wanted in iface["name"].lower()]
+    else:
+        target_interfaces = select_wan_interfaces(interfaces)[:3] or [
+            iface for iface in interfaces if iface["running"]
         ]
-        if wan_candidates:
-            target_interfaces = wan_candidates[:3]
 
-    timestamp = time.time()
     return {
-        "timestamp": timestamp,
+        "timestamp": time.time(),
+        "requested_interface": interface_name,
         "interfaces": target_interfaces,
         "total_interfaces": len(interfaces),
     }

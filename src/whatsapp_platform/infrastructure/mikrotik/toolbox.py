@@ -101,7 +101,9 @@ class NetworkToolbox:
                 "system": system,
                 "interfaces_count": len(interfaces),
                 "running_interfaces": sum(1 for i in interfaces if i.get("running")),
-                "active_dhcp_count": len(dhcp),
+                "active_dhcp_count": sum(
+                    1 for d in dhcp if d.get("status") == "bound" and not d.get("disabled")
+                ),
                 "firewall_rules_count": len(firewall),
                 "health_score": health_score_data,
                 "timestamp": time.time(),

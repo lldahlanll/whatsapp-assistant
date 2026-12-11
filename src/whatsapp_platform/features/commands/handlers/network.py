@@ -18,6 +18,17 @@ from whatsapp_platform.features.network.rate_guard import NetworkRateGuard
 from whatsapp_platform.infrastructure.mikrotik.exceptions import MikroTikDisabledError, MikroTikPermissionError
 from whatsapp_platform.infrastructure.mikrotik.toolbox import NetworkToolbox
 
+# Every alias maps to one canonical sub-command, so aliases share one rate-limit bucket.
+_SUBCOMMAND_ALIASES: dict[str, str] = {
+    "health": "health", "status": "health", "kondisi": "health",
+    "traffic": "traffic", "bandwidth": "traffic",
+    "security": "security", "audit": "security",
+    "dhcp": "dhcp", "leases": "dhcp", "client": "dhcp",
+    "firewall": "firewall", "filter": "firewall", "nat": "firewall",
+    "routes": "routes", "routing": "routes", "gateway": "routes",
+    "logs": "logs", "log": "logs",
+}
+
 
 class NetworkCommandHandler(BaseCommandHandler):
     """Handler for '!network' and '!net' command shortcuts."""
@@ -71,8 +82,15 @@ class NetworkCommandHandler(BaseCommandHandler):
             )
             return
 
-        sub_cmd = args[0].lower()
+        raw_sub_cmd = args[0].lower()
         sub_arg = args[1] if len(args) > 1 else None
+        sub_cmd = _SUBCOMMAND_ALIASES.get(raw_sub_cmd)
+
+        if sub_cmd is None:
+            await ctx.reply(
+                f"❌ Sub-command `!network {raw_sub_cmd}` tidak dikenali. Ketik `!network help` untuk bantuan."
+            )
+            return
 
         allowed = await self._rate_guard.check_and_record(user_jid_str, f"NETWORK_{sub_cmd.upper()}")
         if not allowed:
@@ -80,27 +98,27 @@ class NetworkCommandHandler(BaseCommandHandler):
             return
 
         try:
-            if sub_cmd in ("health", "status", "kondisi"):
+            if sub_cmd == "health":
                 report = await self._toolbox.get_health_report(user_jid=user_jid_str)
                 await ctx.reply(format_health_report(report))
 
-            elif sub_cmd in ("traffic", "bandwidth"):
+            elif sub_cmd == "traffic":
                 report = await self._toolbox.get_traffic_report(interface_name=sub_arg, user_jid=user_jid_str)
                 await ctx.reply(format_traffic_report(report))
 
-            elif sub_cmd in ("security", "audit"):
+            elif sub_cmd == "security":
                 report = await self._toolbox.get_security_report(user_jid=user_jid_str)
                 await ctx.reply(format_security_report(report))
 
-            elif sub_cmd in ("dhcp", "leases", "client"):
+            elif sub_cmd == "dhcp":
                 leases = await self._toolbox.get_dhcp_report(query=sub_arg, user_jid=user_jid_str)
                 await ctx.reply(format_dhcp_report(leases))
 
-            elif sub_cmd in ("firewall", "filter", "nat"):
+            elif sub_cmd == "firewall":
                 report = await self._toolbox.get_firewall_report(user_jid=user_jid_str)
                 await ctx.reply(format_firewall_report(report))
 
-            elif sub_cmd in ("routes", "routing", "gateway"):
+            elif sub_cmd == "routes":
                 routes = await self._toolbox.get_routes_report(user_jid=user_jid_str)
                 lines = ["🛣️ *Tabel Routing MikroTik*", "━━━━━━━━━━━━━━━━━━"]
                 for r in routes[:15]:
@@ -109,15 +127,9 @@ class NetworkCommandHandler(BaseCommandHandler):
                 lines.append("━━━━━━━━━━━━━━━━━━")
                 await ctx.reply("\n".join(lines))
 
-            elif sub_cmd in ("logs", "log"):
+            elif sub_cmd == "logs":
                 logs = await self._toolbox.get_logs_report(limit=15, topic=sub_arg, user_jid=user_jid_str)
                 await ctx.reply(format_logs_report(logs))
-
-            else:
-                await ctx.reply(
-                    f"❌ Sub-command `!network {sub_cmd}` tidak dikenali. Ketik `!network help` untuk bantuan."
-                )
-
 
         except Exception as exc:
             await ctx.reply(format_network_error(exc))

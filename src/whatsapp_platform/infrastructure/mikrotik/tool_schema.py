@@ -105,9 +105,10 @@ MIKROTIK_TOOLS: list[ToolDefinition] = [
     ToolDefinition(
         name="mikrotik_get_traffic",
         description=(
-            "Mendapatkan statistik traffic dan utilisasi bandwidth real-time pada interface router "
-            "(seperti WAN, ether1, bridge, pppoe). Mengembalikan rx/tx rate dalam bps, status link, "
-            "dan estimasi kecepatan bandwidth."
+            "Mendapatkan statistik traffic interface router (seperti WAN, ether1, bridge, pppoe). "
+            "Mengembalikan total byte/paket RX/TX secara kumulatif sejak router boot atau counter "
+            "di-reset, status link UP/DOWN, dan jumlah error/drop. BUKAN kecepatan/bandwidth "
+            "saat ini — jangan menyebut nilainya sebagai kecepatan per detik."
         ),
         parameters=[
             ToolParameter(
@@ -115,7 +116,7 @@ MIKROTIK_TOOLS: list[ToolDefinition] = [
                 type="string",
                 description=(
                     "Nama interface spesifik (contoh: 'ether1', 'ether1-WAN', 'bridge', 'wlan1')."
-                    " Jika kosong, mengembalikan traffic semua interface."
+                    " Jika kosong, mengembalikan interface WAN/uplink yang terdeteksi."
                 ),
                 required=False,
             )
@@ -143,8 +144,9 @@ MIKROTIK_TOOLS: list[ToolDefinition] = [
         name="mikrotik_audit_security",
         description=(
             "Melakukan audit keamanan router MikroTik untuk mendeteksi celah dan risiko keamanan. "
-            "Memeriksa service berbahaya yang terbuka (Telnet, FTP, WWW tanpa SSL, WinBox non-standar), "
-            "dan konfigurasi DNS remote requests."
+            "Memeriksa service berbahaya yang aktif (Telnet, FTP), service manajemen tanpa batasan "
+            "alamat (WinBox, SSH, WWW, API), firewall filter input, DNS remote requests, dan akun "
+            "'admin' default. Jika field 'complete' bernilai false, sebutkan bahwa audit tidak lengkap."
         ),
         parameters=[],
     ),
@@ -183,7 +185,7 @@ MIKROTIK_TOOLS: list[ToolDefinition] = [
             ToolParameter(
                 name="limit",
                 type="integer",
-                description="Jumlah baris log terbaru yang diambil (default 15, maksimal 30).",
+                description="Jumlah baris log terbaru yang diambil (default 15, maksimal 20).",
                 required=False,
             ),
         ],

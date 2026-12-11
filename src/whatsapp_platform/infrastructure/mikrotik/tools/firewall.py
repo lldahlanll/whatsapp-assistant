@@ -31,6 +31,7 @@ async def get_firewall_rules(client: MikroTikRestClient) -> list[dict[str, Any]]
             "dst_port": item.get("dst-port"),
             "in_interface": item.get("in-interface") or item.get("in-interface-list"),
             "out_interface": item.get("out-interface") or item.get("out-interface-list"),
+            "connection_state": item.get("connection-state", ""),
             "packets": int(item.get("packets", 0)),
             "bytes": int(item.get("bytes", 0)),
             "disabled": disabled,

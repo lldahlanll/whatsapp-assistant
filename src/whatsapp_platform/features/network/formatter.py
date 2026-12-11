@@ -22,7 +22,8 @@ def format_health_report(report: dict[str, Any]) -> str:
     system = report.get("system", {})
     health_score = report.get("health_score", {})
     score = health_score.get("score", 0)
-    status = health_score.get("status", "HEALTHY")
+    status = health_score.get("status", "UNKNOWN")
+    issues = health_score.get("issues") or []
 
     board = system.get("board_name", "MikroTik")
     version = system.get("version", "v7")
@@ -40,9 +41,12 @@ def format_health_report(report: dict[str, Any]) -> str:
 
     summary_note = (
         "Tidak ditemukan masalah kritis."
-        if score >= 85
+        if status == "HEALTHY" and not issues
         else "Ditemukan beberapa indikator yang perlu diperhatikan."
     )
+    issues_block = "".join(f"⚠️ {issue}\n" for issue in issues)
+    if issues_block:
+        issues_block = f"━━━━━━━━━━━━━━━━━━\n{issues_block}"
 
     return (
         f"*Kondisi Jaringan MikroTik*\n"
@@ -54,6 +58,7 @@ def format_health_report(report: dict[str, Any]) -> str:
         f"*RAM*: {mem_pct}% (Free: {free_mem} / {total_mem}){temp_str}\n"
         f"*Interface*: {running_ifaces}/{total_ifaces} Aktif\n"
         f"*DHCP Client*: {active_dhcp} perangkat\n"
+        f"{issues_block}"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"_{summary_note}_"
     )
@@ -63,9 +68,14 @@ def format_traffic_report(report: dict[str, Any]) -> str:
     """Format interface traffic report for WhatsApp."""
     interfaces = report.get("interfaces", [])
     if not interfaces:
+        requested = report.get("requested_interface")
+        if requested:
+            return (
+                f"*Traffic Interface*\n\nInterface `{requested}` tidak ditemukan di router."
+            )
         return "*Traffic Interface*\n\nTidak ada interface aktif yang ditemukan."
 
-    lines = ["*Traffic & Bandwidth Interface*", "━━━━━━━━━━━━━━━━━━"]
+    lines = ["*Traffic Interface (Kumulatif)*", "━━━━━━━━━━━━━━━━━━"]
     for iface in interfaces:
         name = iface.get("name", "unknown")
         running = "UP" if iface.get("running") else "DOWN"
@@ -84,7 +94,7 @@ def format_traffic_report(report: dict[str, Any]) -> str:
         )
 
     lines.append("━━━━━━━━━━━━━━━━━━")
-    lines.append("_Data traffic dihitung secara kumulatif._")
+    lines.append("_Total RX/TX sejak router boot / counter di-reset, bukan kecepatan saat ini._")
     return "\n".join(lines)
 
 
@@ -93,6 +103,8 @@ def format_security_report(report: dict[str, Any]) -> str:
     score = report.get("security_score", 100)
     highest = report.get("highest_severity", "CLEAN")
     findings = report.get("findings", [])
+    incomplete = report.get("incomplete_checks") or []
+    complete = report.get("complete", True) and not incomplete
 
     lines = [
         "*Audit Keamanan MikroTik*",
@@ -103,8 +115,18 @@ def format_security_report(report: dict[str, Any]) -> str:
         "━━━━━━━━━━━━━━━━━━",
     ]
 
+    if not complete:
+        lines.append(
+            "⚠️ *Audit tidak lengkap*: pemeriksaan "
+            f"{', '.join(incomplete) or 'tertentu'} gagal dijalankan "
+            "(endpoint tidak tersedia / izin kurang). Skor belum bisa dipercaya."
+        )
+
     if not findings:
-        lines.append("*Konfigurasi router dalam kondisi aman dan terlindungi.*")
+        if complete:
+            lines.append("*Konfigurasi router dalam kondisi aman dan terlindungi.*")
+        else:
+            lines.append("_Tidak ada temuan dari pemeriksaan yang berhasil dijalankan._")
     else:
         for idx, f in enumerate(findings[:5], start=1):
             sev = f.get("severity", "INFO")
@@ -125,21 +147,29 @@ def format_security_report(report: dict[str, Any]) -> str:
 def format_dhcp_report(leases: list[dict[str, Any]]) -> str:
     """Format DHCP leases for WhatsApp."""
     if not leases:
-        return "*Daftar DHCP Leases*\n\nTidak ada client DHCP aktif yang terdaftar."
+        return "*Daftar DHCP Leases*\n\nTidak ada DHCP lease yang terdaftar."
+
+    # Only "bound" leases are devices currently holding an address; static
+    # leases in "waiting" (or disabled ones) are known devices that are offline.
+    online = [item for item in leases if item.get("status") == "bound" and not item.get("disabled")]
+    offline = [item for item in leases if item not in online]
+    ordered = online + offline
 
     lines = [
-        "*Daftar DHCP Leases (Client Aktif)*",
+        "*Daftar DHCP Leases*",
+        f"{len(online)} perangkat terhubung, {len(offline)} offline/tidak aktif",
         "━━━━━━━━━━━━━━━━━━",
     ]
 
-    for item in leases[:15]:
+    for item in ordered[:15]:
         ip = item.get("address", "-")
         host = item.get("hostname") or item.get("comment") or "Unknown Device"
-        mac = item.get("mac_address", "-")
-        lines.append(f"• *{ip}* — {host}\n   └ MAC: `{mac}`")
+        mac = item.get("mac_address") or "-"
+        state = "" if item in online else f" _(offline: {item.get('status') or 'unknown'})_"
+        lines.append(f"• *{ip}* — {host}{state}\n   └ MAC: `{mac}`")
 
-    if len(leases) > 15:
-        lines.append(f"\n_...total {len(leases)} perangkat terhubung._")
+    if len(ordered) > 15:
+        lines.append(f"\n_...total {len(ordered)} lease ({len(online)} terhubung)._")
 
     lines.append("━━━━━━━━━━━━━━━━━━")
     return "\n".join(lines)
