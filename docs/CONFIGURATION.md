@@ -147,6 +147,15 @@ Untuk pengguna yang menjalankan LLM router sendiri (OpenAI-compatible):
 | `AI_MAX_TOOL_RESULT_CHARS` | `1000` | Max karakter hasil tool call yang dikirim ke LLM |
 | `AI_MAX_TOOL_ITERATIONS` | `3` | Max iterasi agentic loop (tool → LLM → tool) |
 
+**Classifier intent (zona abu-abu):**
+
+Router kata kunci tetap jalur utama (tanpa token). Classifier LLM (~300 token, model chat) hanya dipanggil bila router ragu: pesan obrolan yang mengandung angka atau kata seperti "berapa", "sisa", "abis", atau pesan finance yang tidak cocok dengan sub-tool mana pun. Gagal/timeout = kembali ke router kata kunci.
+
+| Variable | Default | Deskripsi |
+|---|---|---|
+| `AI_INTENT_CLASSIFIER_ENABLED` | `true` | Aktifkan classifier untuk pesan ambigu |
+| `AI_INTENT_CLASSIFIER_TIMEOUT_SECONDS` | `8.0` | Batas waktu classifier (1–30 detik) |
+
 ---
 
 ## 📝 Contoh Konfigurasi Lengkap

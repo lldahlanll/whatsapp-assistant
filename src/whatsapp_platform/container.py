@@ -286,6 +286,13 @@ class Container(IContainer):
 
         self.register(CompositeToolExecutor, composite_executor)
 
+        from whatsapp_platform.infrastructure.ai.intent_classifier import LLMIntentClassifier
+
+        intent_classifier = (
+            LLMIntentClassifier(ai_service, timeout_seconds=self.settings.ai_intent_classifier_timeout_seconds)
+            if self.settings.ai_intent_classifier_enabled
+            else None
+        )
         ai_reply_uc = AIReplyUseCase(
             ai_service=ai_service,
             get_conv_uc=get_conv_uc,
@@ -293,6 +300,7 @@ class Container(IContainer):
             context_window_messages=self.settings.ai_context_window_messages,
             max_context_chars=self.settings.ai_max_context_chars,
             memory_store=memory_store,
+            intent_classifier=intent_classifier,
         )
 
         ai_config_store = AIChatConfigStore(

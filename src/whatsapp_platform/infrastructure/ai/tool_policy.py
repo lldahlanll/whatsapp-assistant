@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN
@@ -16,21 +17,32 @@ if TYPE_CHECKING:
 _FINANCE_TOOL_MAP: dict[str, ToolDefinition] = {t.name: t for t in FINANCE_TOOLS}
 
 
-def select_tools(intent: IntentType, text: str) -> list[ToolDefinition] | None:
-    """Mengembalikan daftar alat bantu yang sesuai dengan topik pesan."""
+def select_tools(
+    intent: IntentType, text: str, finance_tool_names: list[str] | None = None
+) -> list[ToolDefinition] | None:
+    """Mengembalikan daftar alat bantu yang sesuai dengan topik pesan.
+
+    ``finance_tool_names`` (pilihan classifier LLM) didahulukan dari pencocokan kata kunci.
+    """
     if intent in ("simple_chat", "chat"):
         return None
 
     lower = text.lower() if text else ""
 
     if intent == "finance":
-        return _select_finance_tools(lower)
+        chosen = [_FINANCE_TOOL_MAP[n] for n in finance_tool_names or [] if n in _FINANCE_TOOL_MAP]
+        return chosen or _select_finance_tools(lower)
 
     return None
 
 
 def _select_finance_tools(lower: str) -> list[ToolDefinition]:
-    """Select specific finance sub-tools based on message keywords."""
+    """Select specific finance sub-tools based on message keywords (all tools if none match)."""
+    return match_finance_tools(lower) or FINANCE_TOOLS
+
+
+def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
+    """Sub-tool finance yang cocok dengan kata kunci pesan; None jika tidak ada yang cocok."""
     is_budget = any(kw in lower for kw in BUDGET_TERMS)
     is_reset = any(kw in lower for kw in (
         "reset", "hapus semua", "bersihkan semua", "mulai dari nol",
@@ -64,7 +76,10 @@ def _select_finance_tools(lower: str) -> list[ToolDefinition]:
     is_balance_query = any(kw in lower for kw in (
         "saldo", "berapa uang", "berapa duit", "berapa sisa", "cek saldo",
     ))
-    is_confirmation = any(kw == lower.strip() or kw in lower.split() for kw in (
+    # Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi;
+    # "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi.
+    words = re.findall(r"\w+", lower)
+    is_confirmation = len(words) <= 3 and any(kw in words for kw in (
         "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
         "yakin", "benar", "betul", "setuju", "hapus"
     ))
@@ -143,7 +158,7 @@ def _select_finance_tools(lower: str) -> list[ToolDefinition]:
     elif is_balance_query:
         names = ["finance_get_balance"]
     else:
-        return FINANCE_TOOLS
+        return None
 
     selected = [_FINANCE_TOOL_MAP[n] for n in names if n in _FINANCE_TOOL_MAP]
-    return selected if selected else FINANCE_TOOLS
+    return selected or None

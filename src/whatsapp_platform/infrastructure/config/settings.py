@@ -136,6 +136,13 @@ class Settings(BaseSettings):
     ai_max_tool_iterations: int = Field(
         default=3, description="Max tool iterations in agentic loop"
     )
+    ai_intent_classifier_enabled: bool = Field(
+        default=True,
+        description="Klasifikasi LLM (~300 token) hanya untuk pesan yang tidak bisa diputuskan router kata kunci",
+    )
+    ai_intent_classifier_timeout_seconds: float = Field(
+        default=8.0, ge=1.0, le=30.0, description="Batas waktu classifier; lewat batas = pakai router kata kunci"
+    )
     ai_max_context_chars: int = Field(
         default=16000, description="Max character budget for LLM context"
     )

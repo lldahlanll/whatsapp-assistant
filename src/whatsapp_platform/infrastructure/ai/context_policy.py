@@ -43,6 +43,7 @@ class ContextPolicyManager:
         is_group: bool = False,
         memory_enabled: bool = False,
         reminders_enabled: bool = False,
+        finance_tool_names: list[str] | None = None,
     ) -> ContextPolicy:
         """Menentukan instruksi, jumlah riwayat pesan, dan alat yang dibutuhkan AI."""
         # Permintaan "ingat/lupakan" di obrolan biasa butuh tool → pakai intent "memory"
@@ -75,7 +76,7 @@ class ContextPolicyManager:
             system_prompt = AI_SYSTEM_PROMPT
 
         # Resolve dynamic tools if tools are enabled
-        tools = select_tools(intent, text) if tools_enabled else None
+        tools = select_tools(intent, text, finance_tool_names) if tools_enabled else None
         if wants_memory:
             tools = [*(tools or []), *MEMORY_TOOLS]
         if wants_reminder:
