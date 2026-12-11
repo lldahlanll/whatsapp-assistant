@@ -25,6 +25,7 @@ coverage.xml
 .env
 .env.local
 .env.docker
+.env.backup
 .env.*.local
 *.secret
 
