@@ -1,7 +1,7 @@
 """classify_intent mencocokkan kata utuh (plus imbuhan wajar), bukan potongan kata.
 
 Sebelumnya `kw in text` membuat "ruang" ⊃ "uang", "terlambat" ⊃ "lambat", "report" ⊃ "port",
-sehingga obrolan biasa dikirim ke prompt & tool finance/network.
+sehingga obrolan biasa dikirim ke prompt & tool finance.
 """
 
 import pytest
@@ -54,20 +54,15 @@ def test_finance_words_with_affixes_still_finance(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "internetnya lemot",
-        "wifinya putus",
-        "koneksi terputus dari tadi",
-        "cek cpu router",
-        "port 8080 kebuka nggak",
-    ],
+    ["internetnya lemot", "cek cpu router", "port 8080 kebuka nggak"],
 )
-def test_network_words_with_suffix_still_network(text: str) -> None:
-    assert classify_intent(text) == "network"
+def test_network_topics_are_plain_chat(text: str) -> None:
+    """Fitur network sudah dihapus: topik jaringan diperlakukan sebagai obrolan biasa."""
+    assert classify_intent(text) == "chat"
 
 
-def test_finance_and_network_in_one_message_is_full() -> None:
-    assert classify_intent("router lemot, saldo berapa") == "full"
+def test_finance_word_alongside_network_topic_is_finance() -> None:
+    assert classify_intent("router lemot, saldo berapa") == "finance"
 
 
 def test_amount_with_unrelated_word_containing_verb_is_chat() -> None:

@@ -44,13 +44,11 @@ NINEROUTER_INTENT_MODEL_MAP: dict[str, str] = {
     "simple_chat": "chat-pool",
     "chat": "chat-pool",
     "finance": "tools-pool",
-    "network": "tools-pool",
-    "full": "tools-pool",
     "image": "vision-pool",
     "memory": "tools-pool",
 }
 
-IntentType = Literal["simple_chat", "chat", "finance", "network", "full", "image", "memory"]
+IntentType = Literal["simple_chat", "chat", "finance", "image", "memory"]
 
 BASE_SYSTEM_PROMPT = (
     "You are Nara, a smart, friendly, and helpful personal assistant on WhatsApp.\n"
@@ -95,14 +93,6 @@ BASE_SYSTEM_PROMPT = (
 
 
 
-NETWORK_SYSTEM_PROMPT = (
-    "Guidelines for Network / Router Inquiries (MikroTik RouterOS):\n"
-    "* Whenever the user asks about network status, internet slowness, router health, bandwidth, "
-    "connected devices, firewall, security, or routing, call the relevant MikroTik tools BEFORE answering.\n"
-    "* Synthesize router data in a natural, conversational tone. Do NOT output raw JSON dumps. "
-    "Highlight key findings (e.g. CPU load, active clients) clearly and offer practical tips."
-)
-
 FINANCE_SYSTEM_PROMPT = (
     "Guidelines for Personal Finance Inquiries:\n"
     "* Whenever the user mentions adding income, recording an expense, checking balance, "
@@ -142,10 +132,8 @@ FINANCE_GROUP_SYSTEM_PROMPT = (
 )
 
 AI_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT
-AI_NETWORK_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{NETWORK_SYSTEM_PROMPT}"
 AI_FINANCE_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_SYSTEM_PROMPT}"
 AI_FINANCE_GROUP_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_GROUP_SYSTEM_PROMPT}"
-AI_FULL_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{NETWORK_SYSTEM_PROMPT}\n\n{FINANCE_SYSTEM_PROMPT}"
 
 AI_FALLBACK_BUSY_MESSAGE = (
     "Semua AI provider sedang sibuk atau mengalami batas penggunaan. "
@@ -232,19 +220,11 @@ FINANCE_KEYWORDS: set[str] = {
     "bayaran", "jualan", "belanjaan", "nyetor", "nyatet", "nyatat",
 }
 
-NETWORK_KEYWORDS: set[str] = {
-    "internet", "router", "mikrotik", "wifi", "lambat", "koneksi", "bandwidth",
-    "firewall", "jaringan", "putus", "gangguan", "sinyal", "lemot", "gaada sinyal",
-    "indihome", "biznet", "myrepublic", "astinet", "health", "cpu", "speed",
-    "traffic", "interface", "port", "dhcp", "dns", "uptime", "restart", "reboot",
-    "speedtest", "routeros", "terputus",
-}
-
 # ── Pencocokan kata kunci ─────────────────────────────────────────────────────
 # Kata dicocokkan utuh, bukan potongan ("ruang" tidak memuat "uang", "report" tidak memuat "port").
 # Imbuhan bahasa Indonesia yang wajar tetap dikenali: akhiran (saldonya, beliin, uangku) untuk semua
 # kata, awalan (dibayar, membeli, dihapus) hanya untuk kata kerja di bawah. Awalan sengaja tidak
-# berlaku untuk kata benda/kata network: "menghargai", "terlambat", "keputusan" bukan soal uang/jaringan.
+# berlaku untuk kata benda: "menghargai" bukan soal uang.
 _PREFIXABLE_FINANCE_WORDS: frozenset[str] = frozenset({
     "bayar", "beli", "catat", "catet", "transfer", "jual", "setor", "belanja", "utang",
     "koreksi", "revisi", "deposit", "topup",
@@ -266,18 +246,16 @@ def _keyword_pattern(words: set[str] | frozenset[str], prefixable: frozenset[str
 
 
 _FINANCE_KEYWORD_PATTERN = _keyword_pattern(FINANCE_KEYWORDS, _PREFIXABLE_FINANCE_WORDS)
-_NETWORK_KEYWORD_PATTERN = _keyword_pattern(NETWORK_KEYWORDS)
 _FINANCE_ACTION_VERB_PATTERN = _keyword_pattern(_FINANCE_ACTION_VERBS, _PREFIXABLE_ACTION_VERBS)
 
 
 def classify_intent(text: str) -> IntentType:
-    """Mendeteksi kategori pesan (obrolan santai, keuangan, atau jaringan)."""
+    """Mendeteksi kategori pesan (obrolan santai atau keuangan)."""
     if not text:
         return "chat"
 
     lower = text.lower()
     has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower))
-    has_network = bool(_NETWORK_KEYWORD_PATTERN.search(lower))
 
     if not has_finance:
         if bool(_TRANSFER_SHORTCUT.search(lower)):
@@ -290,15 +268,11 @@ def classify_intent(text: str) -> IntentType:
             if has_amount and has_verb:
                 has_finance = True
 
-    if has_finance and has_network:
-        return "full"
     if has_finance:
         return "finance"
-    if has_network:
-        return "network"
 
     from whatsapp_platform.infrastructure.ai.pre_router import is_simple_chat
-    if is_simple_chat(text, has_finance_kw=has_finance, has_network_kw=has_network):
+    if is_simple_chat(text):
         return "simple_chat"
 
     return "chat"

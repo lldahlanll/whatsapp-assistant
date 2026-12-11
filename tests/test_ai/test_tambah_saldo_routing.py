@@ -107,9 +107,9 @@ def test_select_tools_pindah_saldo_includes_transfer() -> None:
 
 def test_transfer_verbs_do_not_match_inside_other_words() -> None:
     """'oper'/'pindah' tidak boleh terdeteksi dari kata seperti 'operator' atau 'properti'."""
-    assert classify_intent("cek operator internet") == "network"
-    assert classify_intent("bandwidth properti kantor") == "network"
-    assert classify_intent("pindah channel wifi") == "network"
+    assert classify_intent("cek operator internet") == "chat"
+    assert classify_intent("bandwidth properti kantor") == "chat"
+    assert classify_intent("pindah channel wifi") == "chat"
     lower = "laporan operasional bulan ini"
     tools = select_tools("finance", lower) or []
     assert "finance_transfer" not in [t.name for t in tools]

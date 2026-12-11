@@ -37,8 +37,8 @@ def _make_msg(msg_id: str, text: str) -> Message:
 
 def test_compact_formatter_truncates_large_payload():
     """Verify that compact_tool_result enforces max_chars truncation limit."""
-    large_log_output = json.dumps({"status": "ok", "logs": [{"event": f"log entry {i}" * 10} for i in range(50)]})
-    compacted = compact_tool_result("mikrotik_get_logs", large_log_output, max_chars=200)
+    large_output = json.dumps({"status": "ok", "tasks": [{"title": f"task entry {i}" * 10} for i in range(50)]})
+    compacted = compact_tool_result("reminder_list", large_output, max_chars=200)
     assert len(compacted) <= 200
     assert "[truncated]" in compacted
 
@@ -184,7 +184,7 @@ async def test_p1_scenario_max_tool_iterations_enforced():
             key_index_used=0,
             token_usage={"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
             latency_ms=15.0,
-            tool_calls=[ToolCall(id="tc1", name="mikrotik_get_traffic", arguments={})],
+            tool_calls=[ToolCall(id="tc1", name="finance_get_categories", arguments={})],
         )
     )
     mock_provider.generate = AsyncMock(
@@ -213,17 +213,18 @@ async def test_p1_scenario_max_tool_iterations_enforced():
     )
 
     mock_executor = AsyncMock()
-    mock_executor.execute = AsyncMock(return_value=json.dumps({"status": "ok", "traffic": "10Mbps"}))
+    mock_executor.execute = AsyncMock(return_value=json.dumps({"status": "ok", "categories": ["Makan"]}))
 
     from whatsapp_platform.infrastructure.ai.interfaces import ProviderMessage
-    messages = [ProviderMessage(role="system", content="sys prompt"), ProviderMessage(role="user", content="kenapa internet lambat?")]
+    messages = [ProviderMessage(role="system", content="sys prompt"), ProviderMessage(role="user", content="kategori apa aja?")]
 
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import MIKROTIK_TOOLS
+    from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
+    categories_tool = next(t for t in FINANCE_TOOLS if t.name == "finance_get_categories")
     res = await ai_service.generate_reply_with_tools(
         chat_jid="628123456789@s.whatsapp.net",
         messages=messages,
         tool_executor=mock_executor,
-        tools=[MIKROTIK_TOOLS[0]],
+        tools=[categories_tool],
         user_jid=None,
         wa_chat_jid=None,
         max_tool_iterations=3,

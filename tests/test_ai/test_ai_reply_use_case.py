@@ -111,7 +111,7 @@ async def test_ai_reply_use_case_truncation_guard():
 
 
 @pytest.mark.asyncio
-async def test_ai_reply_use_case_with_mikrotik_tool_calling():
+async def test_ai_reply_use_case_with_tool_calling():
     """Verify AIReplyUseCase routes to generate_reply_with_tools when tool_executor is enabled."""
     from whatsapp_platform.infrastructure.ai.interfaces import ToolCall
 
@@ -146,11 +146,11 @@ async def test_ai_reply_use_case_with_mikrotik_tool_calling():
                     key_index_used=0,
                     token_usage=None,
                     latency_ms=2.0,
-                    tool_calls=[ToolCall(id="call_1", name="mikrotik_get_health", arguments={})],
+                    tool_calls=[ToolCall(id="call_1", name="finance_get_categories", arguments={})],
                 )
             # Second turn: model reads tool output and produces final conversational response
             return AIResponse(
-                text="Router kamu dalam kondisi sehat, CPU load cuma 5%!",
+                text="Kategori kamu: Makan dan Transport.",
                 provider_used="gemini",
                 key_index_used=0,
                 token_usage=None,
@@ -165,7 +165,9 @@ async def test_ai_reply_use_case_with_mikrotik_tool_calling():
 
     mock_tool_executor = AsyncMock()
     mock_tool_executor.is_enabled = True
-    mock_tool_executor.execute = AsyncMock(return_value='{"status": "success", "data": {"cpu_load": 5}}')
+    mock_tool_executor.execute = AsyncMock(
+        return_value='{"status": "success", "data": {"categories": ["Makan", "Transport"]}}'
+    )
 
     mock_get_conv_uc = AsyncMock()
     mock_get_conv_uc.execute = AsyncMock(return_value=[])
@@ -176,10 +178,10 @@ async def test_ai_reply_use_case_with_mikrotik_tool_calling():
         tool_executor=mock_tool_executor,
     )
 
-    trigger = _make_msg("m1", "Cek mikrotik dong")
+    trigger = _make_msg("m1", "kategori apa aja yang aku punya?")
     res = await use_case.execute("628123456789@s.whatsapp.net", trigger)
 
-    assert res.text == "Router kamu dalam kondisi sehat, CPU load cuma 5%!"
+    assert res.text == "Kategori kamu: Makan dan Transport."
     assert mock_tool_executor.execute.called
     assert call_count == 2
 
@@ -202,18 +204,12 @@ def test_classify_intent():
     assert classify_intent("berapa uang di dompet kas?") == "finance"
     assert classify_intent("bayar utang dan cicilan") == "finance"
 
-    # Network keyword text -> "network"
-    assert classify_intent("cek ping mikrotik dan router") == "network"
-    assert classify_intent("wifi lemot banget bro") == "network"
-    assert classify_intent("jaringan putus gaada sinyal") == "network"
-
-    # Both finance and network -> "full"
-    assert classify_intent("cek ping mikrotik terus catat saldo") == "full"
-    assert classify_intent("router lemot dan catet pengeluaran") == "full"
+    # Topik jaringan bukan lagi intent khusus -> obrolan biasa
+    assert classify_intent("wifi lemot banget bro") == "chat"
+    assert classify_intent("router lemot dan catet pengeluaran") == "finance"
 
     # Case-insensitivity
     assert classify_intent("CEK SALDO DONG") == "finance"
-    assert classify_intent("MIKROTIK INTERNET DOWN") == "network"
 
 
 @pytest.mark.asyncio
@@ -221,12 +217,9 @@ async def test_intent_classification_routing():
     """Verify that execute() picks appropriate tools and prompts based on intent and respects kill-switch."""
     from whatsapp_platform.infrastructure.ai.constants import (
         AI_FINANCE_SYSTEM_PROMPT,
-        AI_FULL_SYSTEM_PROMPT,
-        AI_NETWORK_SYSTEM_PROMPT,
         AI_SYSTEM_PROMPT,
     )
     from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import MIKROTIK_TOOLS
 
     mock_ai_service = AsyncMock()
     mock_ai_service.generate_reply = AsyncMock(
@@ -269,23 +262,13 @@ async def test_intent_classification_routing():
     assert all(t in FINANCE_TOOLS for t in kwargs["tools"])
     mock_ai_service.generate_reply_with_tools.reset_mock()
 
-    # Case C: Network -> generate_reply_with_tools (subset of MIKROTIK_TOOLS, AI_NETWORK_SYSTEM_PROMPT)
+    # Case C: Topik router tanpa kata finance -> obrolan biasa tanpa tool
     trigger_net = _make_msg("n1", "cek status router mikrotik dong")
     await use_case.execute("chat_jid", trigger_net)
-    mock_ai_service.generate_reply_with_tools.assert_called_once()
-    kwargs = mock_ai_service.generate_reply_with_tools.call_args[1]
-    assert kwargs["messages"][0].content.startswith(AI_NETWORK_SYSTEM_PROMPT)
-    assert all(t in MIKROTIK_TOOLS for t in kwargs["tools"])
-    mock_ai_service.generate_reply_with_tools.reset_mock()
-
-    # Case D: Both (Full) -> generate_reply_with_tools (subset of both tool sets, AI_FULL_SYSTEM_PROMPT)
-    trigger_full = _make_msg("x1", "ping mikrotik terus catat pengeluaran 20rb")
-    await use_case.execute("chat_jid", trigger_full)
-    mock_ai_service.generate_reply_with_tools.assert_called_once()
-    kwargs = mock_ai_service.generate_reply_with_tools.call_args[1]
-    assert kwargs["messages"][0].content.startswith(AI_FULL_SYSTEM_PROMPT)
-    assert all(t in (MIKROTIK_TOOLS + FINANCE_TOOLS) for t in kwargs["tools"])
-    mock_ai_service.generate_reply_with_tools.reset_mock()
+    mock_ai_service.generate_reply.assert_called_once()
+    assert mock_ai_service.generate_reply.call_args[1]["messages"][0].content.startswith(AI_SYSTEM_PROMPT)
+    mock_ai_service.generate_reply_with_tools.assert_not_called()
+    mock_ai_service.generate_reply.reset_mock()
 
     # Case E: Kill-switch disabled (is_enabled == False) -> always chat path regardless of message text
     mock_tool_executor.is_enabled = False

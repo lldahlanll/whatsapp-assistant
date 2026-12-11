@@ -1,6 +1,6 @@
 """Configuration Settings using Pydantic-Settings."""
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     )
     ninerouter_model_tools: str = Field(
         default="tools-pool",
-        description="Virtual model name for finance/network tool calling intent in 9router",
+        description="Virtual model name for finance/tool calling intent in 9router",
     )
     ninerouter_model_vision: str = Field(
         default="vision-pool",
@@ -129,12 +129,6 @@ class Settings(BaseSettings):
     )
     ai_finance_history_limit: int = Field(
         default=5, description="History message count for finance intent"
-    )
-    ai_network_history_limit: int = Field(
-        default=3, description="History message count for network intent"
-    )
-    ai_complex_history_limit: int = Field(
-        default=8, description="History message count for complex/full intent"
     )
     ai_max_tool_result_chars: int = Field(
         default=1000, description="Max character budget for compact tool result"
@@ -204,30 +198,11 @@ class Settings(BaseSettings):
         default="id", description="Kode bahasa ISO-639-1 untuk transkripsi (kosong = deteksi otomatis)"
     )
 
-    # MikroTik REST API & Network AI settings
-    mikrotik_enabled: bool = Field(default=False, description="Enable MikroTik integration")
-    mikrotik_host: str = Field(default="", description="MikroTik Router IP or Hostname")
-    mikrotik_port: int = Field(default=80, description="MikroTik REST API Port (80 for HTTP, 443 for HTTPS)")
-    mikrotik_username: str = Field(default="", description="MikroTik Username")
-    mikrotik_password: str = Field(default="", description="MikroTik Password")
-    mikrotik_use_ssl: bool = Field(default=False, description="Use HTTPS for MikroTik REST API")
-    mikrotik_verify_ssl: bool = Field(default=False, description="Verify SSL certificate for HTTPS")
-    mikrotik_timeout: float = Field(default=5.0, description="MikroTik API request timeout in seconds")
-    network_allowed_jids: list[str] | str = Field(
-        default_factory=list, description="Allowed WhatsApp JIDs (users/groups) for Network AI commands"
-    )
-    network_cache_ttl_system: int = Field(default=30, description="Cache TTL for system health in seconds")
-    network_cache_ttl_firewall: int = Field(default=60, description="Cache TTL for firewall rules in seconds")
-    network_cache_ttl_routes: int = Field(default=30, description="Cache TTL for routes in seconds")
-    network_cache_ttl_dhcp: int = Field(default=15, description="Cache TTL for DHCP leases in seconds")
-
-
     @field_validator(
         "gemini_api_keys",
         "groq_api_keys",
         "openrouter_api_keys",
         "ninerouter_api_keys",
-        "network_allowed_jids",
         "ai_admin_jids",
         "api_cors_origins",
         mode="before",
@@ -241,33 +216,5 @@ class Settings(BaseSettings):
                 return []
             return [k.strip() for k in value.split(",") if k.strip()]
         return value
-
-    def mikrotik_security_warnings(self) -> list[str]:
-        """Peringatan konfigurasi MikroTik yang berisiko (kredensial router lewat jaringan)."""
-        if not (self.mikrotik_enabled and self.mikrotik_host):
-            return []
-        warnings: list[str] = []
-        if not self.mikrotik_use_ssl:
-            warnings.append(
-                "MIKROTIK_USE_SSL=false: kredensial router dikirim cleartext (HTTP Basic Auth). "
-                "Aktifkan www-ssl di RouterOS dan set MIKROTIK_USE_SSL=true."
-            )
-        elif not self.mikrotik_verify_ssl:
-            warnings.append(
-                "MIKROTIK_VERIFY_SSL=false: sertifikat router tidak diverifikasi (rentan MITM). "
-                "Pasang sertifikat valid/CA sendiri lalu set MIKROTIK_VERIFY_SSL=true."
-            )
-        return warnings
-
-    @field_validator("mikrotik_enabled", mode="before")
-    @classmethod
-    def _parse_bool(cls, value: Any) -> bool:
-        if isinstance(value, str):
-            clean = value.strip().lower()
-            if clean in ("enable", "enabled", "true", "1", "yes", "on"):
-                return True
-            if clean in ("disable", "disabled", "false", "0", "no", "off"):
-                return False
-        return bool(value)
 
 

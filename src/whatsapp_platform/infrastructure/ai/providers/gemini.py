@@ -25,7 +25,7 @@ from whatsapp_platform.infrastructure.ai.interfaces import (
 )
 
 if TYPE_CHECKING:
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
+    from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 logger = structlog.get_logger()
 

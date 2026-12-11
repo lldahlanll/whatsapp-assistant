@@ -75,7 +75,6 @@ ignore = [
 "src/whatsapp_platform/features/commands/handlers/*" = ["BLE001"]
 "src/whatsapp_platform/features/commands/router.py" = ["BLE001"]
 "src/whatsapp_platform/features/messaging/handlers.py" = ["BLE001"]
-"src/whatsapp_platform/features/network/*" = ["BLE001", "S110"]
 
 "src/whatsapp_platform/features/session/*" = ["BLE001"]
 "src/whatsapp_platform/application/services/event_bus.py" = ["BLE001"]

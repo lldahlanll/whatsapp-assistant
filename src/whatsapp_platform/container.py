@@ -182,8 +182,6 @@ class Container(IContainer):
                 "simple_chat": chat_model,
                 "chat": chat_model,
                 "finance": tools_model,
-                "network": tools_model,
-                "full": tools_model,
                 "image": vision_model,
                 "memory": tools_model,
             }
@@ -218,35 +216,6 @@ class Container(IContainer):
         )
         await ai_service.initialize()
 
-        from whatsapp_platform.features.network.permission import NetworkPermissionChecker
-        from whatsapp_platform.features.network.rate_guard import NetworkRateGuard
-        from whatsapp_platform.infrastructure.mikrotik.cache import MikroTikCache
-        from whatsapp_platform.infrastructure.mikrotik.client import MikroTikRestClient
-        from whatsapp_platform.infrastructure.mikrotik.tool_executor import MikroTikToolExecutor
-        from whatsapp_platform.infrastructure.mikrotik.toolbox import NetworkToolbox
-
-        mikrotik_client = MikroTikRestClient(settings=self.settings, http_client=self._http_client)
-        mikrotik_cache = MikroTikCache()
-        network_toolbox = NetworkToolbox(
-            client=mikrotik_client,
-            cache=mikrotik_cache,
-            settings=self.settings,
-        )
-        network_perm_checker = NetworkPermissionChecker(settings=self.settings)
-        network_rate_guard = NetworkRateGuard()
-        mikrotik_tool_executor = MikroTikToolExecutor(
-            toolbox=network_toolbox,
-            permission_checker=network_perm_checker,
-            rate_guard=network_rate_guard,
-        )
-
-        self.register(MikroTikRestClient, mikrotik_client)
-        self.register(MikroTikCache, mikrotik_cache)
-        self.register(NetworkToolbox, network_toolbox)
-        self.register(NetworkPermissionChecker, network_perm_checker)
-        self.register(NetworkRateGuard, network_rate_guard)
-        self.register(MikroTikToolExecutor, mikrotik_tool_executor)
-
         # Finance feature wiring
         from whatsapp_platform.features.finance.service import FinanceService
         from whatsapp_platform.infrastructure.ai.composite_executor import CompositeToolExecutor
@@ -271,7 +240,6 @@ class Container(IContainer):
 
         # Composite executor combining all tool domains
         composite_executor = CompositeToolExecutor()
-        composite_executor.register("mikrotik", mikrotik_tool_executor)
         composite_executor.register("finance", finance_tool_executor)
 
         from whatsapp_platform.features.ai.memory_store import MemoryLimits, UserMemoryStore
@@ -349,13 +317,7 @@ class Container(IContainer):
         self.register(FeatureRegistry, feature_registry)
 
     async def teardown(self) -> None:
-        """Cleanup resources allocated by container (HTTP client, SQLite, MikroTik)."""
-        from whatsapp_platform.infrastructure.mikrotik.client import MikroTikRestClient
-
-        if MikroTikRestClient in self._services:
-            mikrotik_client: MikroTikRestClient = self.resolve(MikroTikRestClient)
-            await mikrotik_client.aclose()
-
+        """Cleanup resources allocated by container (HTTP client, SQLite)."""
         if AISQLiteStore in self._services:
             ai_sqlite_store: AISQLiteStore = self.resolve(AISQLiteStore)
             await ai_sqlite_store.close()

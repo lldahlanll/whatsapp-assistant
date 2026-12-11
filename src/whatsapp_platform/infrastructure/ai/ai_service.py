@@ -32,7 +32,7 @@ from whatsapp_platform.infrastructure.ai.interfaces import (
 from whatsapp_platform.infrastructure.ai.key_pool import KeyPool
 from whatsapp_platform.infrastructure.ai.metrics_logger import log_ai_metrics
 from whatsapp_platform.infrastructure.ai.provider_strategy import IProviderStrategy
-from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
+from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 if TYPE_CHECKING:
     from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
@@ -404,7 +404,7 @@ class AIService:
             if not response.tool_calls:
                 if (
                     iterations == 0
-                    and intent in ("finance", "full")
+                    and intent == "finance"
                     and is_unbacked_finance_claim(user_text, response.text)
                 ):
                     logger.warning("Blocked unbacked finance success claim", chat=chat_jid, intent=intent)

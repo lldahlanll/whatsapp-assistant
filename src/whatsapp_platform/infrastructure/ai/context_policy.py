@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING
 from whatsapp_platform.infrastructure.ai.constants import (
     AI_FINANCE_GROUP_SYSTEM_PROMPT,
     AI_FINANCE_SYSTEM_PROMPT,
-    AI_FULL_SYSTEM_PROMPT,
-    AI_NETWORK_SYSTEM_PROMPT,
     AI_SYSTEM_PROMPT,
     IntentType,
 )
@@ -18,8 +16,8 @@ from whatsapp_platform.infrastructure.ai.reminder_tools import REMINDER_TOOLS, w
 from whatsapp_platform.infrastructure.ai.tool_policy import select_tools
 
 if TYPE_CHECKING:
+    from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
     from whatsapp_platform.infrastructure.config.settings import Settings
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
 
 
 @dataclass(frozen=True)
@@ -65,10 +63,6 @@ class ContextPolicyManager:
             history_limit = settings.ai_chat_history_limit
         elif intent == "finance":
             history_limit = settings.ai_finance_history_limit
-        elif intent == "network":
-            history_limit = settings.ai_network_history_limit
-        elif intent == "full":
-            history_limit = settings.ai_complex_history_limit
         else:
             history_limit = settings.ai_chat_history_limit
 
@@ -77,10 +71,6 @@ class ContextPolicyManager:
             system_prompt = AI_SYSTEM_PROMPT
         elif intent == "finance":
             system_prompt = AI_FINANCE_GROUP_SYSTEM_PROMPT if is_group else AI_FINANCE_SYSTEM_PROMPT
-        elif intent == "network":
-            system_prompt = AI_NETWORK_SYSTEM_PROMPT
-        elif intent == "full":
-            system_prompt = AI_FULL_SYSTEM_PROMPT
         else:
             system_prompt = AI_SYSTEM_PROMPT
 

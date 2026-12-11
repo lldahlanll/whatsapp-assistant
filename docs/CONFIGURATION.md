@@ -71,7 +71,6 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 | `GET` | `/docs` | Swagger/OpenAPI documentation |
 | `POST` | `/api/messages/send` | Kirim pesan teks |
 | `GET` | `/api/session/status` | Status sesi WhatsApp |
-| `GET` | `/api/groups` | Daftar group |
 
 **Contoh request dengan API key:**
 ```bash
@@ -105,7 +104,7 @@ Untuk pengguna yang menjalankan LLM router sendiri (OpenAI-compatible):
 | `NINEROUTER_API_KEYS` | _(kosong)_ | API key 9router (comma-separated) |
 | `NINEROUTER_BASE_URL` | _(kosong)_ | Base URL, contoh: `http://192.168.1.100:4000/v1` |
 | `NINEROUTER_MODEL_CHAT` | `chat-pool` | Virtual model name untuk chat intent |
-| `NINEROUTER_MODEL_TOOLS` | `tools-pool` | Virtual model name untuk tool calling (finance/network) |
+| `NINEROUTER_MODEL_TOOLS` | `tools-pool` | Virtual model name untuk tool calling (finance, reminder, memory) |
 | `NINEROUTER_MODEL_VISION` | `vision-pool` | Virtual model name untuk vision/image analysis |
 
 ---
@@ -140,8 +139,6 @@ Untuk pengguna yang menjalankan LLM router sendiri (OpenAI-compatible):
 |---|---|---|
 | `AI_CHAT_HISTORY_LIMIT` | `3` | Jumlah pesan history untuk chat biasa |
 | `AI_FINANCE_HISTORY_LIMIT` | `5` | Jumlah pesan history untuk intent finance |
-| `AI_NETWORK_HISTORY_LIMIT` | `3` | Jumlah pesan history untuk intent network |
-| `AI_COMPLEX_HISTORY_LIMIT` | `8` | Jumlah pesan history untuk intent complex |
 
 **Pengaturan tool calling:**
 
@@ -149,38 +146,6 @@ Untuk pengguna yang menjalankan LLM router sendiri (OpenAI-compatible):
 |---|---|---|
 | `AI_MAX_TOOL_RESULT_CHARS` | `1000` | Max karakter hasil tool call yang dikirim ke LLM |
 | `AI_MAX_TOOL_ITERATIONS` | `3` | Max iterasi agentic loop (tool → LLM → tool) |
-
----
-
-### 🌐 MikroTik Network Monitoring
-
-Integrasi dengan router MikroTik via REST API.
-
-| Variable | Default | Deskripsi |
-|---|---|---|
-| `MIKROTIK_ENABLED` | `false` | Aktifkan integrasi MikroTik |
-| `MIKROTIK_HOST` | _(kosong)_ | IP atau hostname router MikroTik |
-| `MIKROTIK_PORT` | `80` | Port REST API (80 HTTP / 443 HTTPS) |
-| `MIKROTIK_USERNAME` | _(kosong)_ | Username MikroTik |
-| `MIKROTIK_PASSWORD` | _(kosong)_ | Password MikroTik |
-| `MIKROTIK_USE_SSL` | `false` | Gunakan HTTPS |
-| `MIKROTIK_VERIFY_SSL` | `false` | Verifikasi sertifikat SSL |
-| `MIKROTIK_TIMEOUT` | `5.0` | Timeout per request (detik) |
-
-**Keamanan & Access Control:**
-
-| Variable | Default | Deskripsi |
-|---|---|---|
-| `NETWORK_ALLOWED_JIDS` | _(kosong)_ | Whitelist nomor/JID (user atau group) yang boleh membaca data router (comma-separated). Kosong = memakai `AI_ADMIN_JIDS`; keduanya kosong = tidak ada yang boleh |
-
-**Cache TTL (seconds):**
-
-| Variable | Default | Deskripsi |
-|---|---|---|
-| `NETWORK_CACHE_TTL_SYSTEM` | `30` | Cache kesehatan sistem |
-| `NETWORK_CACHE_TTL_FIREWALL` | `60` | Cache firewall rules |
-| `NETWORK_CACHE_TTL_ROUTES` | `30` | Cache routes |
-| `NETWORK_CACHE_TTL_DHCP` | `15` | Cache DHCP leases |
 
 ---
 
@@ -228,14 +193,6 @@ AI_RATE_LIMIT_WINDOW_SECONDS=60
 AI_BOT_MENTION_NAME="Nara"
 AI_HTTP_TIMEOUT_SECONDS=30
 
-# MikroTik
-MIKROTIK_ENABLED=true
-MIKROTIK_HOST="192.168.88.1"
-MIKROTIK_PORT=80
-MIKROTIK_USERNAME="ai-readonly"
-MIKROTIK_PASSWORD="your-router-password"
-NETWORK_ALLOWED_JIDS="628123456789@s.whatsapp.net"
-
 # Command
 COMMAND_PREFIX="!"
 ```
@@ -247,7 +204,5 @@ COMMAND_PREFIX="!"
 1. **Jangan pernah** commit file `.env` atau `.env.docker` ke Git
 2. Gunakan **password yang kuat** untuk API keys
 3. Set `API_KEY` untuk proteksi REST API
-4. Gunakan `NETWORK_ALLOWED_JIDS` untuk membatasi akses network commands
-5. Buat user **read-only** di MikroTik untuk integrasi bot
-6. Rotate API keys secara berkala
-7. Pertimbangkan firewall untuk membatasi akses port API
+4. Rotate API keys secara berkala
+5. Pertimbangkan firewall untuk membatasi akses port API

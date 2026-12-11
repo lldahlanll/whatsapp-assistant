@@ -47,7 +47,6 @@ from whatsapp_platform.shared.utils.timezone import now_local
 if TYPE_CHECKING:
     from whatsapp_platform.features.ai.memory_store import UserMemoryStore
     from whatsapp_platform.infrastructure.ai.composite_executor import CompositeToolExecutor
-    from whatsapp_platform.infrastructure.mikrotik.tool_executor import MikroTikToolExecutor
 
 logger = structlog.get_logger()
 
@@ -151,7 +150,7 @@ class AIReplyUseCase:
         self,
         ai_service: AIService,
         get_conv_uc: GetConversationHistoryUseCase,
-        tool_executor: CompositeToolExecutor | MikroTikToolExecutor | None = None,
+        tool_executor: CompositeToolExecutor | None = None,
         context_window_messages: int = 20,
         max_context_chars: int = 16000,
         settings: Settings | None = None,
@@ -217,10 +216,6 @@ class AIReplyUseCase:
                             if any(k in prev_low for k in ("konfirmasi", "yakin", "rekening", "transaksi", "saldo", "budget", "anggaran", "kategori", "hapus")):
                                 intent = "finance"
                                 logger.info("Inherited 'finance' intent from previous confirmation prompt", chat=chat_jid_str)
-                                break
-                            elif any(k in prev_low for k in ("mikrotik", "router", "interface", "reboot", "restart")):
-                                intent = "network"
-                                logger.info("Inherited 'network' intent from previous confirmation prompt", chat=chat_jid_str)
                                 break
                 except Exception as exc:
                     logger.debug("Failed to check confirmation context", error=str(exc))

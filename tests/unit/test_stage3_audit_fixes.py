@@ -1,10 +1,9 @@
 """Regression tests for the stage-3 audit fixes.
 
 1. REST API fails closed when API_KEY is not configured.
-2. Group management commands require the sender to be a group admin.
+2. Group-admin-only commands (mis. pengingat di grup) require the sender to be a group admin.
 3. LID-addressed senders are mapped to their phone-number JID.
-(4. empty AI_ADMIN_JIDS and 5. network fallback are covered in test_ai_audit_fixes.py
- and tests/network/test_permission_and_rate.py.)
+(4. empty AI_ADMIN_JIDS is covered in test_ai_audit_fixes.py.)
 """
 
 from types import SimpleNamespace
@@ -21,8 +20,7 @@ from whatsapp_platform.domain.value_objects.bot_command import BotCommand
 from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.domain.value_objects.message_content import TextContent
 from whatsapp_platform.features.commands.context import CommandContext
-from whatsapp_platform.features.commands.handlers.kick import KickHandler
-from whatsapp_platform.features.commands.handlers.promote import PromoteHandler
+from whatsapp_platform.features.commands.group_permissions import require_group_admin
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.neonize.event_mapper import NeonizeEventMapper
 from whatsapp_platform.presentation.api.app import create_api_app
@@ -80,42 +78,39 @@ def _reply(ctx: CommandContext) -> str:
     return ctx.send_message_uc.execute.call_args[0][1]
 
 
-async def test_non_admin_member_cannot_promote_or_kick() -> None:
-    gateway = MockMessagingGateway()
-    gateway.update_group_participants = AsyncMock()  # type: ignore[method-assign]
-    group_uc = GroupManagementUseCase(gateway)
+async def test_non_admin_member_is_rejected() -> None:
+    group_uc = GroupManagementUseCase(MockMessagingGateway())
+    ctx = _group_ctx("!pengingat hapus 1", sender="628333@s.whatsapp.net", group_uc=group_uc)
 
-    for handler, text in ((PromoteHandler(), "!promote 628333"), (KickHandler(), "!kick 628111")):
-        ctx = _group_ctx(text, sender="628333@s.whatsapp.net", group_uc=group_uc)
-        await handler.handle(ctx)
-        assert "hanya bisa dipakai oleh admin grup" in _reply(ctx)
+    assert await require_group_admin(ctx) is False
+    assert "hanya bisa dipakai oleh admin grup" in _reply(ctx)
 
-    gateway.update_group_participants.assert_not_awaited()
+
+async def test_admin_recognised_by_phone() -> None:
+    group_uc = GroupManagementUseCase(MockMessagingGateway())
+    ctx = _group_ctx("!pengingat hapus 1", sender="628222@s.whatsapp.net", group_uc=group_uc)
+
+    assert await require_group_admin(ctx) is True
+    ctx.send_message_uc.execute.assert_not_awaited()
 
 
 async def test_admin_recognised_by_lid() -> None:
     gateway = MockMessagingGateway()
-    gateway.update_group_participants = AsyncMock()  # type: ignore[method-assign]
     gateway.get_group_info = AsyncMock(  # type: ignore[method-assign]
         return_value={"participants": [{"jid": "190000000000777@lid", "phone": "", "is_admin": True}]}
     )
-    ctx = _group_ctx("!kick 628999", sender="190000000000777@lid", group_uc=GroupManagementUseCase(gateway))
+    ctx = _group_ctx("!pengingat hapus 1", sender="190000000000777@lid", group_uc=GroupManagementUseCase(gateway))
 
-    await KickHandler().handle(ctx)
-
-    gateway.update_group_participants.assert_awaited_once()
+    assert await require_group_admin(ctx) is True
 
 
 async def test_admin_check_fails_closed_when_group_info_unavailable() -> None:
     gateway = MockMessagingGateway()
-    gateway.update_group_participants = AsyncMock()  # type: ignore[method-assign]
     gateway.get_group_info = AsyncMock(side_effect=RuntimeError("offline"))  # type: ignore[method-assign]
-    ctx = _group_ctx("!kick 628999", sender="628222@s.whatsapp.net", group_uc=GroupManagementUseCase(gateway))
+    ctx = _group_ctx("!pengingat hapus 1", sender="628222@s.whatsapp.net", group_uc=GroupManagementUseCase(gateway))
 
-    await KickHandler().handle(ctx)
-
+    assert await require_group_admin(ctx) is False
     assert "Tidak bisa memastikan status admin" in _reply(ctx)
-    gateway.update_group_participants.assert_not_awaited()
 
 
 # ── 3. LID → phone identity ─────────────────────────────────────────────────

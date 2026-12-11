@@ -26,11 +26,8 @@ bagian "Selesai" sebagai referensi.
 
 ### [Low] Lain-lain
 - `get_total_balance` menjumlah lintas mata uang (aman selama hanya IDR).
-- MikroTik: konfigurasi default tetap HTTP tanpa verifikasi sertifikat. Saat ini hanya **peringatan saat startup**;
-  memaksa HTTPS menunggu konfirmasi bahwa router mendukung `www-ssl` dengan sertifikat valid.
-  Semua anggota grup yang masuk `NETWORK_ALLOWED_JIDS` bisa membaca data router (disengaja).
 - Belum direview: `parser.py`, `formatter.py`, `finance_fast_path`, logika budget, handler `!finance`,
-  `transcriber.py`, `sqlite_store.py`, `gateway.py`, `mikrotik/toolbox.py`.
+  `transcriber.py`, `sqlite_store.py`, `gateway.py`.
 - Scan CVE dependensi belum dijalankan (`pip-audit` tidak tersedia di mesin audit).
 
 ## Selesai
@@ -43,4 +40,4 @@ bagian "Selesai" sebagai referensi.
 | Stage 2 — cek saldo float | `round(balance+delta, 2) >= 0`; nominal dinormalkan & dibatasi |
 | Stage 1 — rate limit AI per chat saja | Batas per pengirim di grup (`AI_RATE_LIMIT_PER_USER_MAX_REQUESTS`, default 3); jendela kedaluwarsa dibersihkan |
 | Stage 1 — gambar tanpa batas piksel | Batas 50 MP di `MediaProcessor.compress_image`. Catatan: fungsi ini saat ini tidak dipanggil di mana pun, jadi risikonya memang belum aktif |
-| Stage 1 — MikroTik HTTP/tanpa verifikasi | Peringatan saat startup (lihat "Masih terbuka") |
+| Stage 1 — MikroTik HTTP/tanpa verifikasi | Tidak relevan lagi: fitur network/MikroTik dihapus |

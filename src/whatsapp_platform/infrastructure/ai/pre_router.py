@@ -20,12 +20,12 @@ _ROLE_QUESTIONS: tuple[str, ...] = (
     "siapa ini", "siapa namamu", "siapa nama kamu", "bot apa ini",
 )
 
-def is_simple_chat(text: str, has_finance_kw: bool = False, has_network_kw: bool = False) -> bool:
+def is_simple_chat(text: str, has_finance_kw: bool = False) -> bool:
     """Mengecek apakah pesan tergolong sapaan/percakapan singkat biasa."""
     if not text:
         return True
 
-    if has_finance_kw or has_network_kw:
+    if has_finance_kw:
         return False
 
     cleaned = re.sub(r"[^\w\s]", "", text.strip().lower())

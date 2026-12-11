@@ -11,7 +11,6 @@ import structlog
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from whatsapp_platform.application.use_cases.get_conversation import GetConversationHistoryUseCase
-from whatsapp_platform.application.use_cases.manage_group import GroupManagementUseCase
 from whatsapp_platform.application.use_cases.manage_session import ManageSessionUseCase
 from whatsapp_platform.application.use_cases.send_media import SendMediaUseCase
 from whatsapp_platform.application.use_cases.send_message import SendMessageUseCase
@@ -53,12 +52,6 @@ def get_manage_session_uc(
     container: Annotated[Container, Depends(get_container)],
 ) -> ManageSessionUseCase:
     return container.resolve(ManageSessionUseCase)
-
-
-def get_manage_group_uc(
-    container: Annotated[Container, Depends(get_container)],
-) -> GroupManagementUseCase:
-    return container.resolve(GroupManagementUseCase)
 
 
 async def verify_api_key(

@@ -8,7 +8,7 @@ import pytest
 from whatsapp_platform.infrastructure.ai.interfaces import ProviderMessage
 from whatsapp_platform.infrastructure.ai.providers.gemini import GeminiProvider
 from whatsapp_platform.infrastructure.ai.providers.groq import GroqProvider
-from whatsapp_platform.infrastructure.mikrotik.tool_schema import MIKROTIK_TOOLS
+from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
 
 
 @pytest.mark.asyncio
@@ -24,8 +24,8 @@ async def test_gemini_provider_tool_calling_request_and_response() -> None:
                     "parts": [
                         {
                             "functionCall": {
-                                "name": "mikrotik_get_traffic",
-                                "args": {"interface_name": "ether1"},
+                                "name": "finance_get_balance",
+                                "args": {"account_name": "BCA"},
                             }
                         }
                     ]
@@ -49,21 +49,21 @@ async def test_gemini_provider_tool_calling_request_and_response() -> None:
     assert provider.supports_tool_calling is True
 
     messages = [
-        ProviderMessage(role="system", content="You are a helpful network assistant."),
-        ProviderMessage(role="user", content="Tolong cek traffic ether1"),
+        ProviderMessage(role="system", content="You are a helpful finance assistant."),
+        ProviderMessage(role="user", content="Tolong cek saldo BCA"),
     ]
 
     res = await provider.generate_with_tools(
         messages=messages,
-        tools=MIKROTIK_TOOLS,
+        tools=FINANCE_TOOLS,
         api_key="test_gemini_key",
         model="gemini-2.5-flash",
     )
 
     assert res.tool_calls is not None
     assert len(res.tool_calls) == 1
-    assert res.tool_calls[0].name == "mikrotik_get_traffic"
-    assert res.tool_calls[0].arguments == {"interface_name": "ether1"}
+    assert res.tool_calls[0].name == "finance_get_balance"
+    assert res.tool_calls[0].arguments == {"account_name": "BCA"}
 
     # Verify request payload sent to Gemini API
     call_kwargs = mock_client.post.call_args.kwargs
@@ -71,7 +71,7 @@ async def test_gemini_provider_tool_calling_request_and_response() -> None:
     assert "tools" in json_payload
     assert "function_declarations" in json_payload["tools"][0]
     func_names = [f["name"] for f in json_payload["tools"][0]["function_declarations"]]
-    assert "mikrotik_get_traffic" in func_names
+    assert "finance_get_balance" in func_names
 
 
 @pytest.mark.asyncio
@@ -90,7 +90,7 @@ async def test_groq_provider_tool_calling_request_and_response() -> None:
                             "id": "call_abc123",
                             "type": "function",
                             "function": {
-                                "name": "mikrotik_get_health",
+                                "name": "finance_get_accounts",
                                 "arguments": "{}",
                             },
                         }
@@ -115,13 +115,13 @@ async def test_groq_provider_tool_calling_request_and_response() -> None:
     assert provider.supports_tool_calling is True
 
     messages = [
-        ProviderMessage(role="system", content="You are a helpful network assistant."),
-        ProviderMessage(role="user", content="Cek kondisi router dong"),
+        ProviderMessage(role="system", content="You are a helpful finance assistant."),
+        ProviderMessage(role="user", content="Rekening aku apa aja?"),
     ]
 
     res = await provider.generate_with_tools(
         messages=messages,
-        tools=MIKROTIK_TOOLS,
+        tools=FINANCE_TOOLS,
         api_key="test_groq_key",
         model="llama-3.3-70b-versatile",
     )
@@ -129,7 +129,7 @@ async def test_groq_provider_tool_calling_request_and_response() -> None:
     assert res.tool_calls is not None
     assert len(res.tool_calls) == 1
     assert res.tool_calls[0].id == "call_abc123"
-    assert res.tool_calls[0].name == "mikrotik_get_health"
+    assert res.tool_calls[0].name == "finance_get_accounts"
 
     # Verify request payload sent to Groq
     call_kwargs = mock_client.post.call_args.kwargs

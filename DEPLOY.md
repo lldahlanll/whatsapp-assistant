@@ -70,10 +70,6 @@ GEMINI_API_KEYS=["YOUR_REAL_KEY"]
 GROQ_API_KEYS=["YOUR_REAL_KEY"]
 OPENROUTER_API_KEYS=["YOUR_REAL_KEY"]
 
-# MikroTik (jika digunakan)
-MIKROTIK_HOST="your-router-ip"
-MIKROTIK_USERNAME="your-user"
-MIKROTIK_PASSWORD="your-password"
 ```
 
 ---
