@@ -187,6 +187,58 @@ docker compose run --rm --no-deps --entrypoint python app scripts/reconcile_fina
 Exit code 0 = bersih, 1 = ada temuan. Jalankan sebelum dan sesudah deploy yang menyentuh skema finance.
 (Pastikan folder `scripts/` ikut di image, atau jalankan dari host terhadap salinan DB.)
 
+### Backup harian ke luar server
+
+Backup saat migrasi dan snapshot sebelum reset tersimpan di volume yang sama dengan database, jadi
+ikut hilang jika VPS rusak. `scripts/backup_offsite.sh` membuat backup harian `session.db` (finance,
+chat) dan `ai_data.db` (memori AI), memeriksa integritasnya, mengompresnya ke `~/nara-backups/`,
+lalu meng-upload-nya lewat [rclone](https://rclone.org) ke Google Drive, S3, atau penyimpanan lain.
+File sesi login WhatsApp (`storage/sessions/`) sengaja tidak ikut: isinya kredensial, dan jika
+hilang cukup scan QR ulang.
+
+**1. Siapkan rclone (sekali).** Backup berisi data keuangan dan seluruh chat, jadi bungkus remote-nya
+dengan `crypt` agar file di cloud terenkripsi:
+
+```bash
+sudo apt install rclone
+rclone config   # buat remote "gdrive" (Google Drive), lalu remote "gdrive-crypt" tipe crypt → gdrive:nara-backups
+```
+
+Simpan password crypt di password manager. Tanpa password itu backup tidak bisa dibuka.
+
+**2. Konfigurasi** di `.env.backup` (root repo, sudah di-`.gitignore`):
+
+```bash
+RCLONE_REMOTE=gdrive-crypt:
+REMOTE_KEEP_DAYS=365   # 0 = tidak pernah dihapus dari remote
+HOST_KEEP_DAYS=30
+```
+
+**3. Coba manual, lalu jadwalkan** (`crontab -e`, jam 02:00 setiap hari):
+
+```bash
+./scripts/backup_offsite.sh
+```
+
+```
+0 2 * * * /home/<user>/whatsapp-assistant/scripts/backup_offsite.sh >> /home/<user>/nara-backups/backup.log 2>&1
+```
+
+Cek sesekali `tail ~/nara-backups/backup.log`. Baris `GAGAL` berarti backup hari itu tidak terjadi.
+
+**Restore** (ganti nama file sesuai backup yang dipilih):
+
+```bash
+rclone copy gdrive-crypt:session-20261211T020000Z.db.gz .   # atau ambil dari ~/nara-backups/
+gunzip session-20261211T020000Z.db.gz && chmod 644 session-20261211T020000Z.db
+docker compose stop app
+docker compose run --rm --no-deps -v "$PWD":/restore:ro --entrypoint sh app -c \
+  'cp /restore/session-20261211T020000Z.db /app/storage/session.db && rm -f /app/storage/session.db-wal /app/storage/session.db-shm'
+docker compose start app
+```
+
+Untuk `ai_data.db` caranya sama, dengan nama file `ai_data-*.db`. Lakukan restore percobaan sekali setelah setup, agar yakin backup benar-benar bisa dipakai.
+
 ### Aturan saat development (di local)
 
 Setiap kali mengubah model di `infrastructure/database/models.py`, buat file migrasi lalu commit bersama perubahan model:
