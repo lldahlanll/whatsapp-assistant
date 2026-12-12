@@ -36,6 +36,7 @@ from whatsapp_platform.infrastructure.ai.constants import (
     classify_intent,
 )
 from whatsapp_platform.infrastructure.ai.context_policy import ContextPolicyManager
+from whatsapp_platform.infrastructure.ai.intent_classifier import needs_llm_classification
 from whatsapp_platform.infrastructure.ai.interfaces import (
     AIResponse,
     ImagePart,
@@ -47,7 +48,7 @@ from whatsapp_platform.shared.utils.timezone import now_local
 if TYPE_CHECKING:
     from whatsapp_platform.features.ai.memory_store import UserMemoryStore
     from whatsapp_platform.infrastructure.ai.composite_executor import CompositeToolExecutor
-    from whatsapp_platform.infrastructure.mikrotik.tool_executor import MikroTikToolExecutor
+    from whatsapp_platform.infrastructure.ai.intent_classifier import LLMIntentClassifier
 
 logger = structlog.get_logger()
 
@@ -151,11 +152,12 @@ class AIReplyUseCase:
         self,
         ai_service: AIService,
         get_conv_uc: GetConversationHistoryUseCase,
-        tool_executor: CompositeToolExecutor | MikroTikToolExecutor | None = None,
+        tool_executor: CompositeToolExecutor | None = None,
         context_window_messages: int = 20,
         max_context_chars: int = 16000,
         settings: Settings | None = None,
         memory_store: UserMemoryStore | None = None,
+        intent_classifier: LLMIntentClassifier | None = None,
     ) -> None:
         self._ai_service = ai_service
         self._get_conv_uc = get_conv_uc
@@ -164,6 +166,7 @@ class AIReplyUseCase:
         self._max_context_chars = max_context_chars
         self._settings = settings or Settings()
         self._memory_store = memory_store if self._settings.ai_memory_enabled else None
+        self._intent_classifier = intent_classifier
 
     async def execute(
         self,
@@ -218,12 +221,28 @@ class AIReplyUseCase:
                                 intent = "finance"
                                 logger.info("Inherited 'finance' intent from previous confirmation prompt", chat=chat_jid_str)
                                 break
-                            elif any(k in prev_low for k in ("mikrotik", "router", "interface", "reboot", "restart")):
-                                intent = "network"
-                                logger.info("Inherited 'network' intent from previous confirmation prompt", chat=chat_jid_str)
-                                break
                 except Exception as exc:
                     logger.debug("Failed to check confirmation context", error=str(exc))
+
+        # Router kata kunci ragu (zona abu-abu) → satu panggilan LLM murah untuk memutuskan.
+        finance_tool_names: list[str] | None = None
+        if (
+            self._intent_classifier is not None
+            and tools_available
+            and image is None
+            and needs_llm_classification(trigger_text, intent)
+        ):
+            decision = await self._intent_classifier.classify(chat_jid_str, trigger_text)
+            if decision is not None:
+                logger.info(
+                    "Intent decided by classifier",
+                    chat=chat_jid_str,
+                    keyword_intent=intent,
+                    intent=decision.intent,
+                    tools=decision.tool_names,
+                )
+                intent = decision.intent
+                finance_tool_names = decision.tool_names or None
 
         # 2. Resolve ContextPolicy (system prompt, dynamic tools, history limit)
         is_group = trigger_message.chat_jid.is_group
@@ -235,6 +254,7 @@ class AIReplyUseCase:
             is_group=is_group,
             memory_enabled=self._memory_store is not None,
             reminders_enabled=self._settings.scheduler_enabled,
+            finance_tool_names=finance_tool_names,
         )
 
         # 3. Fetch DB conversation history using policy.history_limit (with fallback guard)

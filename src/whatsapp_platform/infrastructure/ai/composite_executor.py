@@ -1,5 +1,5 @@
 """Pengarah (router) untuk menjalankan fitur tambahan AI
-berdasarkan awalan nama fitur (misal: mikrotik_ atau finance_).
+berdasarkan awalan nama fitur (misal: finance_, reminder_, memory_).
 """
 
 from __future__ import annotations

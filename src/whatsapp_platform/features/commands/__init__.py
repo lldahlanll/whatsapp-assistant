@@ -10,17 +10,10 @@ from whatsapp_platform.application.use_cases.manage_group import GroupManagement
 from whatsapp_platform.application.use_cases.send_message import SendMessageUseCase
 from whatsapp_platform.domain.events.messaging_events import MessageReceived
 from whatsapp_platform.features.ai.config_store import AIChatConfigStore
-from whatsapp_platform.features.commands.handlers.add import AddHandler
 from whatsapp_platform.features.commands.handlers.ai_config import AIChatCommandHandler
-from whatsapp_platform.features.commands.handlers.demote import DemoteHandler
 from whatsapp_platform.features.commands.handlers.finance import FinanceCommandHandler
-from whatsapp_platform.features.commands.handlers.group_info import GroupInfoHandler
 from whatsapp_platform.features.commands.handlers.help import HelpHandler
-from whatsapp_platform.features.commands.handlers.invite_link import InviteLinkHandler
-from whatsapp_platform.features.commands.handlers.kick import KickHandler
 from whatsapp_platform.features.commands.handlers.ping import PingHandler
-from whatsapp_platform.features.commands.handlers.promote import PromoteHandler
-from whatsapp_platform.features.commands.handlers.set_name import SetNameHandler
 from whatsapp_platform.features.commands.handlers.status import StatusCommandHandler
 from whatsapp_platform.features.commands.router import CommandRouter
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
@@ -60,28 +53,10 @@ class CommandsFeature(IFeatureModule):
         router.register(PingHandler())
         router.register(HelpHandler(lambda: router.registered_commands))
         router.register(StatusCommandHandler())
-        router.register(GroupInfoHandler())
-        router.register(InviteLinkHandler())
-        router.register(KickHandler())
-        router.register(AddHandler())
-        router.register(PromoteHandler())
-        router.register(DemoteHandler())
-        router.register(SetNameHandler())
         from whatsapp_platform.features.ai.memory_store import UserMemoryStore
 
         memory_store = container.resolve(UserMemoryStore) if settings.ai_memory_enabled else None
         router.register(AIChatCommandHandler(config_store, ai_service, settings, memory_store))
-
-        from whatsapp_platform.features.commands.handlers.network import NetworkCommandHandler
-        from whatsapp_platform.features.network.permission import NetworkPermissionChecker
-        from whatsapp_platform.features.network.rate_guard import NetworkRateGuard
-        from whatsapp_platform.infrastructure.mikrotik.toolbox import NetworkToolbox
-
-        network_toolbox = container.resolve(NetworkToolbox)
-        network_perm_checker = container.resolve(NetworkPermissionChecker)
-        network_rate_guard = container.resolve(NetworkRateGuard)
-
-        router.register(NetworkCommandHandler(network_toolbox, network_perm_checker, network_rate_guard))
 
         from whatsapp_platform.features.finance.service import FinanceService
 

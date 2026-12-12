@@ -1,11 +1,10 @@
-"""Batas per pengirim di grup + peringatan konfigurasi MikroTik + batas piksel gambar."""
+"""Batas per pengirim di grup + batas piksel gambar."""
 
 import io
 
 from PIL import Image
 
 from whatsapp_platform.features.ai.rate_guard import PerChatRateGuard
-from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.shared.utils import media_processor
 from whatsapp_platform.shared.utils.media_processor import MediaProcessor
 
@@ -48,14 +47,6 @@ async def test_expired_windows_are_dropped(monkeypatch) -> None:
     clock["t"] += 61
     assert await guard.check_and_record(GROUP, sender="alice")
     assert len(guard._windows) == 1 and len(guard._user_windows) == 1
-
-
-def test_mikrotik_security_warnings() -> None:
-    base = {"mikrotik_enabled": True, "mikrotik_host": "192.168.88.1"}
-    assert "cleartext" in Settings(**base, mikrotik_use_ssl=False).mikrotik_security_warnings()[0]
-    assert "MITM" in Settings(**base, mikrotik_use_ssl=True, mikrotik_verify_ssl=False).mikrotik_security_warnings()[0]
-    assert Settings(**base, mikrotik_use_ssl=True, mikrotik_verify_ssl=True).mikrotik_security_warnings() == []
-    assert Settings(mikrotik_enabled=False).mikrotik_security_warnings() == []
 
 
 def test_oversized_image_is_not_decoded(monkeypatch) -> None:

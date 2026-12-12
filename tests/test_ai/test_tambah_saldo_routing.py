@@ -3,7 +3,7 @@
 import pytest
 
 from whatsapp_platform.infrastructure.ai.constants import classify_intent
-from whatsapp_platform.infrastructure.ai.tool_policy import select_tools
+from whatsapp_platform.infrastructure.ai.tool_policy import match_finance_tools, select_tools
 
 
 def test_classify_intent_tambah_saldo() -> None:
@@ -107,9 +107,23 @@ def test_select_tools_pindah_saldo_includes_transfer() -> None:
 
 def test_transfer_verbs_do_not_match_inside_other_words() -> None:
     """'oper'/'pindah' tidak boleh terdeteksi dari kata seperti 'operator' atau 'properti'."""
-    assert classify_intent("cek operator internet") == "network"
-    assert classify_intent("bandwidth properti kantor") == "network"
-    assert classify_intent("pindah channel wifi") == "network"
+    assert classify_intent("cek operator internet") == "chat"
+    assert classify_intent("bandwidth properti kantor") == "chat"
+    assert classify_intent("pindah channel wifi") == "chat"
     lower = "laporan operasional bulan ini"
     tools = select_tools("finance", lower) or []
     assert "finance_transfer" not in [t.name for t in tools]
+
+
+def test_ya_inside_a_question_is_not_a_confirmation() -> None:
+    """'ya' di akhir pertanyaan biasa tidak boleh menawarkan tool hapus/reset."""
+    names = {t.name for t in select_tools("finance", "saldo bca berapa ya?")}
+    assert names == {"finance_get_balance"}
+    assert match_finance_tools("uang kuliah adikku mahal ya") is None
+
+
+@pytest.mark.parametrize("text", ["ya", "iya, buatkan", "ya hapus aja"])
+def test_short_reply_is_still_a_confirmation(text: str) -> None:
+    names = {t.name for t in select_tools("finance", text)}
+    assert "finance_delete_account" in names
+    assert "finance_reset_data" in names

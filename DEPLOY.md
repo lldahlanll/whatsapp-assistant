@@ -70,10 +70,6 @@ GEMINI_API_KEYS=["YOUR_REAL_KEY"]
 GROQ_API_KEYS=["YOUR_REAL_KEY"]
 OPENROUTER_API_KEYS=["YOUR_REAL_KEY"]
 
-# MikroTik (jika digunakan)
-MIKROTIK_HOST="your-router-ip"
-MIKROTIK_USERNAME="your-user"
-MIKROTIK_PASSWORD="your-password"
 ```
 
 ---
@@ -110,7 +106,10 @@ Scan QR Code menggunakan WhatsApp → Perangkat Tertaut → Tambah Perangkat.
 # Cek API berjalan (jika API_ENABLED=true)
 curl http://localhost:8077/health
 
-# Cek container tidak restart-loop
+# Cek bot benar-benar terhubung ke WhatsApp (503 = terputus / menunggu scan QR)
+curl http://localhost:8077/health/ready
+
+# Cek container tidak restart-loop; kolom STATUS menampilkan (healthy)/(unhealthy)
 docker-compose ps
 docker stats whatsapp-platform
 ```

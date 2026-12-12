@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING
 from whatsapp_platform.infrastructure.ai.constants import (
     AI_FINANCE_GROUP_SYSTEM_PROMPT,
     AI_FINANCE_SYSTEM_PROMPT,
-    AI_FULL_SYSTEM_PROMPT,
-    AI_NETWORK_SYSTEM_PROMPT,
+    AI_SIMPLE_CHAT_SYSTEM_PROMPT,
     AI_SYSTEM_PROMPT,
     IntentType,
 )
@@ -18,8 +17,8 @@ from whatsapp_platform.infrastructure.ai.reminder_tools import REMINDER_TOOLS, w
 from whatsapp_platform.infrastructure.ai.tool_policy import select_tools
 
 if TYPE_CHECKING:
+    from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
     from whatsapp_platform.infrastructure.config.settings import Settings
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
 
 
 @dataclass(frozen=True)
@@ -45,6 +44,7 @@ class ContextPolicyManager:
         is_group: bool = False,
         memory_enabled: bool = False,
         reminders_enabled: bool = False,
+        finance_tool_names: list[str] | None = None,
     ) -> ContextPolicy:
         """Menentukan instruksi, jumlah riwayat pesan, dan alat yang dibutuhkan AI."""
         # Permintaan "ingat/lupakan" di obrolan biasa butuh tool → pakai intent "memory"
@@ -65,27 +65,21 @@ class ContextPolicyManager:
             history_limit = settings.ai_chat_history_limit
         elif intent == "finance":
             history_limit = settings.ai_finance_history_limit
-        elif intent == "network":
-            history_limit = settings.ai_network_history_limit
-        elif intent == "full":
-            history_limit = settings.ai_complex_history_limit
         else:
             history_limit = settings.ai_chat_history_limit
 
         # Resolve system prompt
-        if intent in ("simple_chat", "chat", "memory"):
+        if intent == "simple_chat":
+            system_prompt = AI_SIMPLE_CHAT_SYSTEM_PROMPT
+        elif intent in ("chat", "memory"):
             system_prompt = AI_SYSTEM_PROMPT
         elif intent == "finance":
             system_prompt = AI_FINANCE_GROUP_SYSTEM_PROMPT if is_group else AI_FINANCE_SYSTEM_PROMPT
-        elif intent == "network":
-            system_prompt = AI_NETWORK_SYSTEM_PROMPT
-        elif intent == "full":
-            system_prompt = AI_FULL_SYSTEM_PROMPT
         else:
             system_prompt = AI_SYSTEM_PROMPT
 
         # Resolve dynamic tools if tools are enabled
-        tools = select_tools(intent, text) if tools_enabled else None
+        tools = select_tools(intent, text, finance_tool_names) if tools_enabled else None
         if wants_memory:
             tools = [*(tools or []), *MEMORY_TOOLS]
         if wants_reminder:

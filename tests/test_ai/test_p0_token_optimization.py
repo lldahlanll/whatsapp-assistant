@@ -4,7 +4,6 @@ Verifies:
 1. Fast path greeting ("hallo" / "hai" / "hello") -> intent simple_chat/chat, history=0, tools=0, llm_calls=1
 2. General prompt ("kamu siapa?") -> history <= 3, tools=0, llm_calls=1
 3. Balance query ("saldo BCA saya berapa?") -> only balance-related tools sent
-4. Resource query ("CPU MikroTik saya berapa?") -> only system-resource tools sent
 """
 
 from unittest.mock import AsyncMock
@@ -144,43 +143,3 @@ async def test_p0_scenario_3_balance_query():
     # Verify ONLY finance_get_balance tool is sent (1 tool instead of 8)
     assert len(sent_tools) == 1
     assert sent_tools[0].name == "finance_get_balance"
-
-
-@pytest.mark.asyncio
-async def test_p0_scenario_4_cpu_mikrotik_query():
-    """"CPU MikroTik saya berapa?" -> only system-resource tools sent."""
-    mock_ai_service = AsyncMock()
-    mock_ai_service.generate_reply_with_tools = AsyncMock(
-        return_value=AIResponse(text="Penggunaan CPU MikroTik 12%.", provider_used="gemini", key_index_used=0, token_usage={"prompt_tokens": 250, "completion_tokens": 15, "total_tokens": 265}, latency_ms=30.0)
-    )
-    mock_ai_service.append_to_context = AsyncMock()
-
-    mock_get_conv_uc = AsyncMock()
-    mock_get_conv_uc.execute = AsyncMock(return_value=[])
-
-    mock_tool_executor = AsyncMock()
-    mock_tool_executor.is_enabled = True
-
-    settings = Settings(ai_network_history_limit=3)
-    use_case = AIReplyUseCase(
-        ai_service=mock_ai_service,
-        get_conv_uc=mock_get_conv_uc,
-        tool_executor=mock_tool_executor,
-        settings=settings,
-    )
-
-    trigger = _make_msg("m4", "CPU MikroTik saya berapa?")
-    await use_case.execute("628123456789@s.whatsapp.net", trigger)
-
-    mock_get_conv_uc.execute.assert_called_once_with("628123456789@s.whatsapp.net", limit=3)
-    mock_ai_service.generate_reply_with_tools.assert_called_once()
-
-    kwargs = mock_ai_service.generate_reply_with_tools.call_args[1]
-    assert kwargs["intent"] == "network"
-    sent_tools = kwargs["tools"]
-
-    # Verify ONLY mikrotik_get_health tool is sent (1 tool instead of 8)
-    tool_names = [t.name for t in sent_tools]
-    assert "mikrotik_get_health" in tool_names
-    assert "mikrotik_get_firewall" not in tool_names
-    assert "mikrotik_get_dhcp_leases" not in tool_names

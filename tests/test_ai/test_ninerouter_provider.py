@@ -29,7 +29,7 @@ from whatsapp_platform.infrastructure.ai.providers.ninerouter import (
     _parse_retry_after,
 )
 from whatsapp_platform.infrastructure.config.settings import Settings
-from whatsapp_platform.infrastructure.mikrotik.tool_schema import MIKROTIK_TOOLS
+from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
 
 
 @pytest.mark.asyncio
@@ -104,8 +104,8 @@ async def test_ninerouter_provider_tool_calling() -> None:
                             "id": "call_123",
                             "type": "function",
                             "function": {
-                                "name": "mikrotik_get_traffic",
-                                "arguments": json.dumps({"interface_name": "ether1"}),
+                                "name": "finance_get_balance",
+                                "arguments": json.dumps({"account_name": "BCA"}),
                             },
                         }
                     ],
@@ -122,12 +122,12 @@ async def test_ninerouter_provider_tool_calling() -> None:
 
     provider = NineRouterProvider(client=mock_client, base_url="http://localhost:4000/v1/")
     messages = [
-        ProviderMessage(role="user", content="Cek traffic ether1"),
+        ProviderMessage(role="user", content="Cek saldo BCA"),
     ]
 
     response = await provider.generate_with_tools(
         messages=messages,
-        tools=MIKROTIK_TOOLS,
+        tools=FINANCE_TOOLS,
         api_key="secret-key",
         model="tools-pool",
     )
@@ -135,8 +135,8 @@ async def test_ninerouter_provider_tool_calling() -> None:
     assert response.tool_calls is not None
     assert len(response.tool_calls) == 1
     assert response.tool_calls[0].id == "call_123"
-    assert response.tool_calls[0].name == "mikrotik_get_traffic"
-    assert response.tool_calls[0].arguments == {"interface_name": "ether1"}
+    assert response.tool_calls[0].name == "finance_get_balance"
+    assert response.tool_calls[0].arguments == {"account_name": "BCA"}
 
     call_kwargs = mock_client.post.call_args.kwargs
     payload = call_kwargs["json"]
@@ -225,7 +225,7 @@ def test_constants_ninerouter() -> None:
     assert DEFAULT_PROVIDER_ORDER[0] == "ninerouter"
     assert NINEROUTER_INTENT_MODEL_MAP["chat"] == "chat-pool"
     assert NINEROUTER_INTENT_MODEL_MAP["finance"] == "tools-pool"
-    assert NINEROUTER_INTENT_MODEL_MAP["network"] == "tools-pool"
+    assert NINEROUTER_INTENT_MODEL_MAP["memory"] == "tools-pool"
 
 
 @pytest.mark.asyncio
@@ -266,11 +266,11 @@ async def test_ai_service_intent_routing_ninerouter() -> None:
     )
     assert mock_adapter.generate.call_args.args[2] == "tools-pool"
 
-    # Intent network -> tools-pool
+    # Intent memory -> tools-pool
     await ai_service.generate_reply(
         chat_jid="test@s.whatsapp.net",
         messages=messages,
-        intent="network",
+        intent="memory",
     )
     assert mock_adapter.generate.call_args.args[2] == "tools-pool"
 

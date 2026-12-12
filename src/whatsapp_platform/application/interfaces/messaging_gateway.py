@@ -57,24 +57,6 @@ class IMessagingGateway(ABC):
     async def get_group_info(self, group_jid: JID) -> dict:
         """Fetch group metadata and info."""
 
-    @abstractmethod
-    async def get_group_invite_link(self, group_jid: JID, revoke: bool = False) -> str:
-        """Fetch or revoke group invite link."""
-
-    @abstractmethod
-    async def update_group_participants(
-        self, group_jid: JID, participants: list[JID], action: str
-    ) -> None:
-        """Update group participants (action: 'add', 'remove', 'promote', 'demote')."""
-
-    @abstractmethod
-    async def set_group_name(self, group_jid: JID, name: str) -> None:
-        """Set group subject/name."""
-
     async def get_own_user_ids(self) -> set[str]:
         """Bagian user JID milik bot sendiri (nomor HP dan LID). Kosong jika belum diketahui."""
         return set()
-
-    @abstractmethod
-    async def leave_group(self, group_jid: JID) -> None:
-        """Leave target WhatsApp group."""

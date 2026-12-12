@@ -44,13 +44,11 @@ NINEROUTER_INTENT_MODEL_MAP: dict[str, str] = {
     "simple_chat": "chat-pool",
     "chat": "chat-pool",
     "finance": "tools-pool",
-    "network": "tools-pool",
-    "full": "tools-pool",
     "image": "vision-pool",
     "memory": "tools-pool",
 }
 
-IntentType = Literal["simple_chat", "chat", "finance", "network", "full", "image", "memory"]
+IntentType = Literal["simple_chat", "chat", "finance", "image", "memory"]
 
 BASE_SYSTEM_PROMPT = (
     "You are Nara, a smart, friendly, and helpful personal assistant on WhatsApp.\n"
@@ -95,14 +93,6 @@ BASE_SYSTEM_PROMPT = (
 
 
 
-NETWORK_SYSTEM_PROMPT = (
-    "Guidelines for Network / Router Inquiries (MikroTik RouterOS):\n"
-    "* Whenever the user asks about network status, internet slowness, router health, bandwidth, "
-    "connected devices, firewall, security, or routing, call the relevant MikroTik tools BEFORE answering.\n"
-    "* Synthesize router data in a natural, conversational tone. Do NOT output raw JSON dumps. "
-    "Highlight key findings (e.g. CPU load, active clients) clearly and offer practical tips."
-)
-
 FINANCE_SYSTEM_PROMPT = (
     "Guidelines for Personal Finance Inquiries:\n"
     "* Whenever the user mentions adding income, recording an expense, checking balance, "
@@ -142,10 +132,18 @@ FINANCE_GROUP_SYSTEM_PROMPT = (
 )
 
 AI_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT
-AI_NETWORK_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{NETWORK_SYSTEM_PROMPT}"
+
+# Untuk sapaan/ucapan singkat (intent simple_chat): aturan format & panjang jawaban di prompt
+# lengkap tidak terpakai untuk membalas "halo" atau "makasih", jadi cukup persona singkat.
+AI_SIMPLE_CHAT_SYSTEM_PROMPT = (
+    "You are Nara, a friendly personal assistant on WhatsApp. You help the user manage their money "
+    "(catat pengeluaran/pemasukan, cek saldo, budget, laporan keuangan) and set reminders.\n"
+    "Reply to greetings, thanks, or short acknowledgements naturally and casually in the user's language, "
+    "in 1-2 short sentences. Never use emojis, headings, or lists.\n"
+    "If asked who you are, briefly say what you can help with."
+)
 AI_FINANCE_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_SYSTEM_PROMPT}"
 AI_FINANCE_GROUP_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_GROUP_SYSTEM_PROMPT}"
-AI_FULL_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{NETWORK_SYSTEM_PROMPT}\n\n{FINANCE_SYSTEM_PROMPT}"
 
 AI_FALLBACK_BUSY_MESSAGE = (
     "Semua AI provider sedang sibuk atau mengalami batas penggunaan. "
@@ -228,46 +226,63 @@ FINANCE_KEYWORDS: set[str] = {
     "rekening", "akun", "top up", "topup", "isi saldo", "tambah saldo", "setor", "deposit",
     "harga", "nominal", "biaya", "tarif", "ongkir", "tagihan", "riwayat", "histori", "history", "laporan",
     "koreksi", "revisi",
+    # Bentuk turunan/kolokial yang tidak tertangkap aturan imbuhan di bawah.
+    "bayaran", "jualan", "belanjaan", "nyetor", "nyatet", "nyatat",
 }
 
-NETWORK_KEYWORDS: set[str] = {
-    "internet", "router", "mikrotik", "wifi", "lambat", "koneksi", "bandwidth",
-    "firewall", "jaringan", "putus", "gangguan", "sinyal", "lemot", "gaada sinyal",
-    "indihome", "biznet", "myrepublic", "astinet", "health", "cpu", "speed",
-    "traffic", "interface", "port", "dhcp", "dns", "uptime", "restart", "reboot",
-    "speedtest", "routeros"
-}
+# ── Pencocokan kata kunci ─────────────────────────────────────────────────────
+# Kata dicocokkan utuh, bukan potongan ("ruang" tidak memuat "uang", "report" tidak memuat "port").
+# Imbuhan bahasa Indonesia yang wajar tetap dikenali: akhiran (saldonya, beliin, uangku) untuk semua
+# kata, awalan (dibayar, membeli, dihapus) hanya untuk kata kerja di bawah. Awalan sengaja tidak
+# berlaku untuk kata benda: "menghargai" bukan soal uang.
+_PREFIXABLE_FINANCE_WORDS: frozenset[str] = frozenset({
+    "bayar", "beli", "catat", "catet", "transfer", "jual", "setor", "belanja", "utang",
+    "koreksi", "revisi", "deposit", "topup",
+})
+_PREFIXABLE_ACTION_VERBS: frozenset[str] = frozenset({
+    "ubah", "ganti", "koreksi", "revisi", "edit", "hapus", "batalkan", "batal",
+})
+_PREFIX = r"(?:di|me|mem|men|meng|meny|ter|ber|pem|pen|peng)?"
+_SUFFIX = r"(?:kan|in|nya|ku|mu|lah|kah){0,2}"
+
+
+def _keyword_pattern(words: set[str] | frozenset[str], prefixable: frozenset[str] = frozenset()) -> re.Pattern[str]:
+    """Regex satu kata/frasa kunci utuh, dengan akhiran (dan awalan untuk kata di ``prefixable``)."""
+    alternatives = []
+    for word in sorted(words, key=len, reverse=True):
+        body = r"[\s-]+".join(re.escape(part) for part in word.split())
+        alternatives.append(f"{_PREFIX}{body}" if word in prefixable else body)
+    return re.compile(rf"\b(?:{'|'.join(alternatives)}){_SUFFIX}\b", re.IGNORECASE)
+
+
+_FINANCE_KEYWORD_PATTERN = _keyword_pattern(FINANCE_KEYWORDS, _PREFIXABLE_FINANCE_WORDS)
+_FINANCE_ACTION_VERB_PATTERN = _keyword_pattern(_FINANCE_ACTION_VERBS, _PREFIXABLE_ACTION_VERBS)
 
 
 def classify_intent(text: str) -> IntentType:
-    """Mendeteksi kategori pesan (obrolan santai, keuangan, atau jaringan)."""
+    """Mendeteksi kategori pesan (obrolan santai atau keuangan)."""
     if not text:
         return "chat"
 
     lower = text.lower()
-    has_finance = any(kw in lower for kw in FINANCE_KEYWORDS)
-    has_network = any(kw in lower for kw in NETWORK_KEYWORDS)
+    has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower))
 
     if not has_finance:
         if bool(_TRANSFER_SHORTCUT.search(lower)):
             has_finance = True
         else:
             has_amount = bool(_AMOUNT_PATTERN.search(lower))
-            has_verb = any(verb in lower for verb in _FINANCE_ACTION_VERBS) or bool(
+            has_verb = bool(_FINANCE_ACTION_VERB_PATTERN.search(lower)) or bool(
                 TRANSFER_VERB_PATTERN.search(lower)
             )
             if has_amount and has_verb:
                 has_finance = True
 
-    if has_finance and has_network:
-        return "full"
     if has_finance:
         return "finance"
-    if has_network:
-        return "network"
 
     from whatsapp_platform.infrastructure.ai.pre_router import is_simple_chat
-    if is_simple_chat(text, has_finance_kw=has_finance, has_network_kw=has_network):
+    if is_simple_chat(text):
         return "simple_chat"
 
     return "chat"

@@ -3,8 +3,9 @@
 Provides liveness and readiness endpoints for monitoring and orchestration.
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request, status
 
+from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
 from whatsapp_platform.presentation.api.schemas.common_schemas import SuccessResponse
 
 router = APIRouter(tags=["Health"])
@@ -24,15 +25,24 @@ async def health_liveness() -> SuccessResponse:
     "/health/ready",
     response_model=SuccessResponse,
     summary="Readiness check",
-    description="Returns 200 OK if the application and container are initialized.",
+    description="Returns 200 only if the application is initialized AND connected to WhatsApp.",
 )
 async def health_readiness(request: Request) -> SuccessResponse:
     container = getattr(request.app.state, "container", None)
     if container is None:
-        from fastapi import HTTPException, status
-
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Application container is not initialized",
+        )
+
+    try:
+        gateway: IMessagingGateway = container.resolve(IMessagingGateway)  # type: ignore[type-abstract]
+        connected = await gateway.is_connected()
+    except Exception:
+        connected = False
+    if not connected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="WhatsApp is not connected",
         )
     return SuccessResponse(message="WhatsApp Platform is ready")

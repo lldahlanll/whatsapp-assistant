@@ -7,7 +7,7 @@
 [![Architecture: Clean](https://img.shields.io/badge/architecture-Clean%20%2B%20DDD-orange.svg)](docs/05_architecture_overview.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan **Neonize**. Dilengkapi **AI Assistant multi-provider**, **manajemen keuangan pribadi**, **monitoring jaringan MikroTik**, dan **REST API** — semuanya dibangun dengan prinsip **Clean Architecture** & **DDD**.
+Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan **Neonize**. Dilengkapi **AI Assistant multi-provider**, **manajemen keuangan pribadi**, dan **REST API** — semuanya dibangun dengan prinsip **Clean Architecture** & **DDD**.
 
 ---
 
@@ -19,7 +19,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - Automatic failover & key rotation antar provider
 - Rate limiting per-chat untuk mencegah abuse
 - Konteks percakapan multi-turn dengan history
-- Intent routing otomatis: chat, finance, network, vision
+- Intent routing otomatis: chat, finance, vision
 - Support **image/vision analysis** (kirim gambar + pertanyaan)
 - Per-chat model override & konfigurasi
 
@@ -44,30 +44,11 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 ### 💰 Kategori Kustom Keuangan
 - Tambah kategori pemasukan/pengeluaran sendiri lalu pasang budget-nya: _"tambah kategori pengeluaran Kopi"_, `!finance kategori tambah keluar Kopi`
 
-### 🌐 Monitoring Jaringan MikroTik
-- Monitoring kesehatan router (CPU, memory, uptime, disk)
-- Analisis traffic real-time per interface
-- Audit keamanan: user, service, firewall
-- Laporan DHCP leases & client terhubung
-- Monitoring firewall rules
-- Log system router
-- Permission-based access control per JID
-- Caching otomatis untuk mengurangi load router
-- **Natural language** — tanya AI tentang kondisi jaringan
-- **Command shortcut** — `!network` untuk monitoring cepat
-
-### 👥 Manajemen Group WhatsApp
-- Info group (members, admins, deskripsi)
-- Kick, add, promote, demote anggota
-- Set nama group
-- Generate invite link
-- Semua via perintah `!group`, `!kick`, `!add`, `!promote`, `!demote`, `!setname`, `!invitelink`
-
 ### 🌐 REST API (FastAPI)
-- `GET /health` — Health check
+- `GET /health` — Liveness check
+- `GET /health/ready` — Readiness: 200 hanya jika terhubung ke WhatsApp
 - `POST /api/messages/send` — Kirim pesan teks
 - `GET /api/session/status` — Status sesi WhatsApp
-- `GET /api/groups` — Daftar group
 - Otentikasi via `X-API-Key` header
 - Auto-generated OpenAPI/Swagger docs di `/docs`
 
@@ -97,9 +78,9 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 │  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌───────────────────┐  │
 │  │ Session  │ │Messaging │ │ Commands │ │   AI Assistant    │  │
 │  └──────────┘ └──────────┘ └──────────┘ └───────────────────┘  │
-│  ┌──────────┐ ┌────────────────────────────┐                    │
-│  │ Finance  │ │  Network (MikroTik)        │                    │
-│  └──────────┘ └────────────────────────────┘                    │
+│  ┌──────────┐ ┌──────────┐                                      │
+│  │ Finance  │ │Scheduler │                                      │
+│  └──────────┘ └──────────┘                                      │
 ├──────────────────────────────────────────────────────────────────┤
 │                      APPLICATION LAYER                          │
 │       (Use Cases, Event Bus, Feature Registry, AI Reply)        │
@@ -108,7 +89,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 │   (Entities, Value Objects, Domain Events, Repository Contracts)│
 ├──────────────────────────────────────────────────────────────────┤
 │                     INFRASTRUCTURE LAYER                        │
-│  (Neonize Gateway, SQLAlchemy Repos, AI Providers, MikroTik,   │
+│  (Neonize Gateway, SQLAlchemy Repos, AI Providers,             │
 │   Config, Structured Logging)                                   │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -215,31 +196,6 @@ Semua perintah diawali dengan prefix `!` (bisa dikustomisasi via `COMMAND_PREFIX
 
 > 💡 **Atau cukup ngobrol natural** (jika AI aktif): _"catat pengeluaran 50rb buat makan siang"_, _"berapa saldo aku?"_, _"laporan keuangan bulan ini"_
 
-### Jaringan MikroTik (`!network` / `!net`)
-
-| Perintah | Deskripsi |
-|---|---|
-| `!network health` | Kesehatan router: CPU, RAM, uptime, disk |
-| `!network traffic` | Traffic per interface |
-| `!network security` | Audit user, service, firewall |
-| `!network dhcp` | Daftar DHCP leases & client |
-| `!network firewall` | Firewall rules summary |
-| `!network logs` | System log router |
-
-> 💡 **Atau tanya AI secara natural**: _"gimana kondisi router sekarang?"_, _"ada berapa client yang konek?"_
-
-### Manajemen Group
-
-| Perintah | Deskripsi |
-|---|---|
-| `!group` | Info group (member, admin, deskripsi) |
-| `!kick @user` | Keluarkan anggota dari group |
-| `!add 628xxx` | Tambahkan anggota ke group |
-| `!promote @user` | Jadikan anggota sebagai admin |
-| `!demote @user` | Cabut status admin |
-| `!setname Nama Baru` | Ubah nama group |
-| `!invitelink` | Generate link undangan group |
-
 ---
 
 ## 🐳 Deploy dengan Docker
@@ -294,12 +250,11 @@ whatsapp-assistant/
 │   │   ├── commands/          # Command router & handlers
 │   │   ├── ai/                # AI auto-reply handler & config
 │   │   ├── finance/           # Personal finance service
-│   │   └── network/           # MikroTik network monitoring
+│   │   └── scheduler/         # Pengingat & laporan terjadwal
 │   ├── infrastructure/
 │   │   ├── ai/                # AI providers (Gemini, Groq, OpenRouter, 9router)
 │   │   ├── neonize/           # WhatsApp gateway adapter
 │   │   ├── database/          # SQLAlchemy repos & Alembic migrations
-│   │   ├── mikrotik/          # MikroTik REST API client
 │   │   ├── finance/           # Finance tool schemas & executor
 │   │   ├── config/            # Pydantic Settings
 │   │   └── logging/           # Structured logging
@@ -340,7 +295,6 @@ whatsapp-assistant/
 
 - API key disimpan di `.env` (tidak di-commit ke git)
 - REST API dilindungi `X-API-Key` authentication
-- Network commands menggunakan JID whitelist
 - AI rate limiting per-chat untuk mencegah abuse
 - Per-chat privacy notice saat AI diaktifkan
 

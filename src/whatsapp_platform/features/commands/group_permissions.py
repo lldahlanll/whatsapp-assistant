@@ -1,4 +1,4 @@
-"""Permission check for group management commands (!kick, !add, !promote, ...)."""
+"""Permission check for group-admin-only commands (mis. pengingat di grup)."""
 
 import structlog
 

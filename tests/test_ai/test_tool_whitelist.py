@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
 from whatsapp_platform.infrastructure.ai.interfaces import AIResponse, ProviderMessage, ToolCall
-from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
+from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 USER = JID.parse("628123456789@s.whatsapp.net")
 

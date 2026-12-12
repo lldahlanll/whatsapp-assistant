@@ -19,7 +19,6 @@ from neonize.events import (  # type: ignore[import-untyped]
 )
 from neonize.utils import (  # type: ignore[import-untyped]
     Jid2String,
-    ParticipantChange,
     build_jid,
 )
 
@@ -488,75 +487,3 @@ class NeonizeGateway(IMessagingGateway):
             )
             raise GatewayException(f"Failed to get group info: {exc}") from exc
 
-    async def get_group_invite_link(self, group_jid: JID, revoke: bool = False) -> str:
-        target_jid = build_jid(group_jid.user, group_jid.server)
-        try:
-            code = await asyncio.to_thread(
-                self.client.get_group_invite_link, target_jid, revoke
-            )
-            if not code:
-                return ""
-            if code.startswith(("http://", "https://")):
-                return code
-            return f"https://chat.whatsapp.com/{code}"
-        except Exception as exc:
-            logger.error(
-                "Failed to get group invite link", group=str(group_jid), error=str(exc), exc_info=True
-            )
-            raise GatewayException(f"Failed to get group invite link: {exc}") from exc
-
-    async def update_group_participants(
-        self, group_jid: JID, participants: list[JID], action: str
-    ) -> None:
-        target_group = build_jid(group_jid.user, group_jid.server)
-        target_participants = [build_jid(p.user, p.server) for p in participants]
-        action_map = {
-            "add": ParticipantChange.ADD,
-            "remove": ParticipantChange.REMOVE,
-            "promote": ParticipantChange.PROMOTE,
-            "demote": ParticipantChange.DEMOTE,
-        }
-        change_action = action_map.get(action.lower())
-        if not change_action:
-            raise GatewayException(f"Invalid participant action '{action}'")
-
-        try:
-            await asyncio.to_thread(
-                self.client.update_group_participants,
-                target_group,
-                target_participants,
-                change_action,
-            )
-        except Exception as exc:
-            logger.error(
-                "Failed to update group participants",
-                group=str(group_jid),
-                action=action,
-                error=str(exc),
-                exc_info=True,
-            )
-            raise GatewayException(
-                f"Failed to update group participants: {exc}"
-            ) from exc
-
-    async def set_group_name(self, group_jid: JID, name: str) -> None:
-        target_jid = build_jid(group_jid.user, group_jid.server)
-        try:
-            await asyncio.to_thread(self.client.set_group_name, target_jid, name)
-        except Exception as exc:
-            logger.error(
-                "Failed to set group name",
-                group=str(group_jid),
-                name=name,
-                error=str(exc),
-                exc_info=True,
-            )
-            raise GatewayException(f"Failed to set group name: {exc}") from exc
-
-    async def leave_group(self, group_jid: JID) -> None:
-        target_jid = build_jid(group_jid.user, group_jid.server)
-        try:
-            await asyncio.to_thread(self.client.leave_group, target_jid)
-        except Exception as exc:
-            logger.error("Failed to leave group", group=str(group_jid), error=str(exc), exc_info=True)
-            raise GatewayException(f"Failed to leave group: {exc}") from exc

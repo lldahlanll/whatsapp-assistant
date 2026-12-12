@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition
+    from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 
 # ---------------------------------------------------------------------------

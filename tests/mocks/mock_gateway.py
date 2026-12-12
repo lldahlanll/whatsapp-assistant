@@ -77,17 +77,3 @@ class MockMessagingGateway(IMessagingGateway):
                  "is_admin": False, "is_super_admin": False},
             ],
         }
-
-    async def get_group_invite_link(self, group_jid: JID, revoke: bool = False) -> str:
-        return f"https://chat.whatsapp.com/mock-{group_jid.user}"
-
-    async def update_group_participants(
-        self, group_jid: JID, participants: list[JID], action: str
-    ) -> None:
-        pass
-
-    async def set_group_name(self, group_jid: JID, name: str) -> None:
-        pass
-
-    async def leave_group(self, group_jid: JID) -> None:
-        pass

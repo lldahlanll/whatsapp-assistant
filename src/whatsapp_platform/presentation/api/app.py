@@ -17,7 +17,6 @@ from fastapi.responses import JSONResponse
 
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.presentation.api.routers import (
-    groups_router,
     health_router,
     messages_router,
     session_router,
@@ -45,7 +44,7 @@ def create_api_app(container: object) -> FastAPI:
         title="WhatsApp Platform API",
         description=(
             "Production-grade REST API for controlling a WhatsApp bot. "
-            "Send messages, manage groups, query session status, and more."
+            "Send messages, query session status, and more."
         ),
         version="1.0.0",
         docs_url="/docs" if docs_enabled else None,
@@ -95,7 +94,6 @@ def create_api_app(container: object) -> FastAPI:
     app.include_router(health_router)
     app.include_router(session_router)
     app.include_router(messages_router)
-    app.include_router(groups_router)
 
     logger.info("FastAPI app created with all routers registered")
     return app

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from whatsapp_platform.infrastructure.mikrotik.tool_schema import ToolDefinition, ToolParameter
+from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition, ToolParameter
 
 MEMORY_TOOLS: list[ToolDefinition] = [
     ToolDefinition(
