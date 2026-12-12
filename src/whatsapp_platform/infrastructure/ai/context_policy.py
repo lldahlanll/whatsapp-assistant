@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from whatsapp_platform.infrastructure.ai.constants import (
     AI_FINANCE_GROUP_SYSTEM_PROMPT,
     AI_FINANCE_SYSTEM_PROMPT,
+    AI_SIMPLE_CHAT_SYSTEM_PROMPT,
     AI_SYSTEM_PROMPT,
     IntentType,
 )
@@ -68,7 +69,9 @@ class ContextPolicyManager:
             history_limit = settings.ai_chat_history_limit
 
         # Resolve system prompt
-        if intent in ("simple_chat", "chat", "memory"):
+        if intent == "simple_chat":
+            system_prompt = AI_SIMPLE_CHAT_SYSTEM_PROMPT
+        elif intent in ("chat", "memory"):
             system_prompt = AI_SYSTEM_PROMPT
         elif intent == "finance":
             system_prompt = AI_FINANCE_GROUP_SYSTEM_PROMPT if is_group else AI_FINANCE_SYSTEM_PROMPT

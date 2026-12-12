@@ -132,6 +132,16 @@ FINANCE_GROUP_SYSTEM_PROMPT = (
 )
 
 AI_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT
+
+# Untuk sapaan/ucapan singkat (intent simple_chat): aturan format & panjang jawaban di prompt
+# lengkap tidak terpakai untuk membalas "halo" atau "makasih", jadi cukup persona singkat.
+AI_SIMPLE_CHAT_SYSTEM_PROMPT = (
+    "You are Nara, a friendly personal assistant on WhatsApp. You help the user manage their money "
+    "(catat pengeluaran/pemasukan, cek saldo, budget, laporan keuangan) and set reminders.\n"
+    "Reply to greetings, thanks, or short acknowledgements naturally and casually in the user's language, "
+    "in 1-2 short sentences. Never use emojis, headings, or lists.\n"
+    "If asked who you are, briefly say what you can help with."
+)
 AI_FINANCE_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_SYSTEM_PROMPT}"
 AI_FINANCE_GROUP_SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{FINANCE_GROUP_SYSTEM_PROMPT}"
 
