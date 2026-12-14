@@ -1,6 +1,12 @@
 """Shared Pytest fixtures."""
 
+import asyncio
+from collections.abc import Iterator
+
+import pytest
 import pytest_asyncio
+
+from tests.pg import create_database, drop_database
 
 from whatsapp_platform.infrastructure.database.base import (
     Base,
@@ -17,3 +23,11 @@ async def async_db_session_factory():
         await conn.run_sync(Base.metadata.create_all)
     yield session_factory
     await engine.dispose()
+
+
+@pytest.fixture
+def empty_pg_url() -> Iterator[str]:
+    """Database PostgreSQL kosong, dihapus setelah test."""
+    url = asyncio.run(create_database())
+    yield url
+    asyncio.run(drop_database(url))

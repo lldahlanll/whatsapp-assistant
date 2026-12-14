@@ -1,0 +1,22 @@
+# PostgreSQL khusus test: data di RAM dan hilang saat container dihentikan.
+#   docker compose -f docker-compose.test.yml up -d --wait
+# `name` wajib ada supaya tidak memakai project compose milik bot yang sedang berjalan.
+name: whatsapp-test
+
+services:
+  db:
+    image: postgres:17
+    container_name: whatsapp-test-db
+    # Port sama di dalam dan di luar container, jadi satu URL berlaku juga untuk `docker exec`.
+    command: ["-p", "55432", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:55432:55432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # -h: saat inisialisasi server sementara hanya mendengar di socket, jadi jangan dianggap siap.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "55432", "-U", "postgres"]
+      interval: 1s
+      retries: 30
