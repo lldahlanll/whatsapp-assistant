@@ -1,7 +1,7 @@
 # Desain: Dashboard Monitoring (read-only)
 
 - **Tanggal:** 2026-12-13
-- **Status:** Menunggu persetujuan
+- **Status:** Digantikan oleh `2026-12-14-finance-api-design.md` sebelum dibangun
 - **Ukuran:** Proyek kecil-menengah, satu aplikasi web baru di repo yang sama
 
 ## 1. Tujuan
