@@ -31,6 +31,7 @@ from whatsapp_platform.domain.entities.finance import (
 )
 from whatsapp_platform.domain.exceptions import (
     FinanceBalanceConflictError,
+    FinanceTransactionChangedError,
     FinanceTransactionConflictError,
 )
 from whatsapp_platform.domain.repositories.finance_repository import IFinanceRepository
@@ -501,7 +502,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             )
 
     async def update_transaction_atomic(
-        self, transaction: FinanceTransaction, balance_deltas: dict[str, Decimal]
+        self, transaction: FinanceTransaction, balance_deltas: dict[str, Decimal], original: FinanceTransaction
     ) -> FinanceTransaction:
         async with self._session() as session:
             async with session.begin():
@@ -524,18 +525,27 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                         FinanceTransactionModel.owner_jid == transaction.owner_jid,
                         FinanceTransactionModel.is_reversed.is_(False),
                         FinanceTransactionModel.reversal_of_id.is_(None),
+                        # Data yang dipakai menghitung delta harus masih sama (bukan hasil edit bersamaan).
+                        FinanceTransactionModel.amount == original.amount,
+                        FinanceTransactionModel.account_id == original.account_id,
+                        FinanceTransactionModel.transfer_to_account_id.is_not_distinct_from(
+                            original.transfer_to_account_id
+                        ),
                     )
                     .values(**values)
                 )
                 if updated.rowcount != 1:  # type: ignore[attr-defined]
-                    exists = await session.execute(
-                        select(FinanceTransactionModel.id).where(
+                    found = await session.execute(
+                        select(FinanceTransactionModel).where(
                             FinanceTransactionModel.id == transaction.id,
                             FinanceTransactionModel.owner_jid == transaction.owner_jid,
                         )
                     )
-                    if exists.scalar_one_or_none() is None:
+                    current = found.scalar_one_or_none()
+                    if current is None:
                         raise ValueError(f"Transaction '{transaction.id}' not found for update.")
+                    if not current.is_reversed and current.reversal_of_id is None:
+                        raise FinanceTransactionChangedError(transaction.id)
                     raise FinanceTransactionConflictError(transaction.id)
 
                 model = (

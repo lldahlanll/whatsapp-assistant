@@ -7,6 +7,7 @@ import asyncio
 import dataclasses
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
@@ -90,7 +91,7 @@ async def test_edit_cannot_apply_to_reversed_transaction(env) -> None:
 
     stale = dataclasses.replace(tx, amount=Decimal("20000"))
     with pytest.raises(FinanceTransactionConflictError):
-        await repo.update_transaction_atomic(stale, {acc.id: Decimal("-10000")})
+        await repo.update_transaction_atomic(stale, {acc.id: Decimal("-10000")}, original=tx)
 
     assert (await svc.get_accounts(OWNER))[0].balance == Decimal("100000")
 
@@ -100,7 +101,8 @@ async def test_reverse_rejects_stale_amount_after_concurrent_edit(env) -> None:
     acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))
     tx = await svc.add_expense(OWNER, Decimal("10000"), "kopi", account_id=acc.id)
     # Edit menang lebih dulu: amount di DB jadi 15.000.
-    await repo.update_transaction_atomic(dataclasses.replace(tx, amount=Decimal("15000")), {acc.id: Decimal("-5000")})
+    edited = dataclasses.replace(tx, amount=Decimal("15000"))
+    await repo.update_transaction_atomic(edited, {acc.id: Decimal("-5000")}, original=tx)
 
     # Reversal yang dihitung dari data lama (10.000) harus ditolak, bukan membuat saldo salah.
     stale_reversal = dataclasses.replace(tx, id="rev-1", human_tx_id=None, idempotency_key=None, reversal_of_id=tx.id)
@@ -261,12 +263,48 @@ async def test_delete_uses_amount_from_concurrent_edit(env) -> None:
         tx = await svc.add_expense(OWNER, Decimal("10000"), "kopi", account_id=acc.id)
         edited = dataclasses.replace(tx, amount=Decimal("15000"))
         _, deleted = await asyncio.gather(
-            repo.update_transaction_atomic(edited, {acc.id: Decimal("-5000")}),
+            repo.update_transaction_atomic(edited, {acc.id: Decimal("-5000")}, original=tx),
             repo.delete_transaction(tx.id, OWNER),
             return_exceptions=True,
         )
         assert deleted is True
         assert (await svc.get_accounts(OWNER))[0].balance == Decimal("100000")
+
+
+async def test_concurrent_edits_keep_balance_equal_to_the_saved_amount(env) -> None:
+    """Dua koreksi cepat ("jadi 15rb", "eh 20rb"): saldo harus cocok dengan nominal yang akhirnya tersimpan."""
+    from whatsapp_platform.features.finance.service import TransactionChangedError
+
+    svc, repo, _, _ = env
+    acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))
+    spent = Decimal("0")
+    for _ in range(20):
+        tx = await svc.add_expense(OWNER, Decimal("10"), "kopi", account_id=acc.id)
+        results = await asyncio.gather(
+            svc.correct_transaction(OWNER, tx.id, Decimal("15")),
+            svc.correct_transaction(OWNER, tx.id, Decimal("20")),
+            return_exceptions=True,
+        )
+        errors = [r for r in results if isinstance(r, BaseException)]
+        assert all(isinstance(e, TransactionChangedError) for e in errors), errors
+        assert len(errors) < 2
+        saved = await repo.get_transaction_by_id(tx.id, OWNER)
+        spent += saved.amount
+        assert (await svc.get_accounts(OWNER))[0].balance == Decimal("100000") - spent
+
+
+async def test_edit_rejects_stale_amount_with_clear_message(env) -> None:
+    from whatsapp_platform.features.finance.service import TransactionChangedError
+
+    svc, repo, _, _ = env
+    acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))
+    tx = await svc.add_expense(OWNER, Decimal("10000"), "kopi", account_id=acc.id)
+    await svc.correct_transaction(OWNER, tx.id, Decimal("15000"))
+
+    repo.get_transaction_by_id = AsyncMock(return_value=tx)  # data yang dibaca sebelum edit lain selesai
+    with pytest.raises(TransactionChangedError, match="baru saja berubah"):
+        await svc.correct_transaction(OWNER, tx.id, Decimal("20000"))
+    assert (await svc.get_accounts(OWNER))[0].balance == Decimal("85000")
 
 
 async def test_reset_audits_every_row_written_concurrently(env) -> None:
@@ -356,4 +394,6 @@ async def test_ai_tool_does_not_leak_database_error() -> None:
     data = json.loads(raw)
     assert data["status"] == "error"
     assert "gangguan" in data["message"]
+    # Koneksi bisa putus setelah data tersimpan, jadi jangan menyuruh langsung mengulang (tercatat dua kali).
+    assert "riwayat" in data["message"]
     assert "127.0.0.1" not in raw

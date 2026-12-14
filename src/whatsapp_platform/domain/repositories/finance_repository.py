@@ -84,9 +84,13 @@ class IFinanceRepository(ABC):
 
     @abstractmethod
     async def update_transaction_atomic(
-        self, transaction: FinanceTransaction, balance_deltas: dict[str, Decimal]
+        self, transaction: FinanceTransaction, balance_deltas: dict[str, Decimal], original: FinanceTransaction
     ) -> FinanceTransaction:
-        """Perbarui transaksi dan terapkan delta saldo secara atomik (lihat save_transaction_atomic)."""
+        """Perbarui transaksi dan terapkan delta saldo secara atomik (lihat save_transaction_atomic).
+
+        ``original`` adalah transaksi yang dipakai menghitung ``balance_deltas``. Jika nominal atau
+        rekeningnya sudah berubah, FinanceTransactionChangedError dilempar dan tidak ada yang disimpan.
+        """
 
     @abstractmethod
     async def get_transaction_by_id(self, tx_id: str, owner_jid: str) -> FinanceTransaction | None: ...

@@ -79,9 +79,32 @@ def test_pre_migration_backup_skips_empty_database(empty_pg_url: str, tmp_path: 
     assert list(tmp_path.iterdir()) == []
 
 
-def test_pre_migration_backup_when_revision_is_behind(seeded_url: str, tmp_path: Path) -> None:
+@pytest.fixture
+def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Project kecil dengan dua revisi: old -> new."""
+    root = tmp_path_factory.mktemp("project")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    for revision, down in (("old", None), ("new", "old")):
+        (versions / f"{revision}.py").write_text(f"revision = {revision!r}\ndown_revision = {down!r}\n")
+    return root
+
+
+def test_database_newer_than_image_is_refused_without_backup(seeded_url: str, project: Path, tmp_path: Path) -> None:
+    """Setelah rollback image, restart berulang tidak boleh menggeser backup pra-migrasi dari rotasi."""
+    _set_revision(seeded_url, "dari-masa-depan")
+    before = tmp_path / "whatsapp-old-20200101T000000Z.dump"
+    before.touch()
+    for _ in range(2):
+        with pytest.raises(BackupError, match=r"dari-masa-depan.*lebih baru"):
+            backup_before_migration(seeded_url, project, tmp_path)
+    assert list(tmp_path.iterdir()) == [before]
+
+
+def test_pre_migration_backup_when_revision_is_behind(seeded_url: str, project: Path, tmp_path: Path) -> None:
     _set_revision(seeded_url, "old")
-    backup = backup_before_migration(seeded_url, PROJECT_ROOT, tmp_path)
+    backup = backup_before_migration(seeded_url, project, tmp_path)
     assert backup is not None
     assert backup.parent == tmp_path
     assert backup.name.startswith("whatsapp-old-")
@@ -98,12 +121,12 @@ def test_pre_migration_backup_skipped_at_head(seeded_url: str, tmp_path: Path) -
     assert backup_before_migration(seeded_url, PROJECT_ROOT, tmp_path) is None
 
 
-def test_pre_migration_backup_keeps_newest_five(seeded_url: str, tmp_path: Path) -> None:
+def test_pre_migration_backup_keeps_newest_five(seeded_url: str, project: Path, tmp_path: Path) -> None:
     _set_revision(seeded_url, "old")
     # Revisi "zzz" terurut setelah "old" menurut nama, padahal lebih tua.
     for day in range(1, 6):
         (tmp_path / f"whatsapp-zzz-2020010{day}T000000Z.dump").touch()
-    backup = backup_before_migration(seeded_url, PROJECT_ROOT, tmp_path)
+    backup = backup_before_migration(seeded_url, project, tmp_path)
     names = {p.name for p in tmp_path.iterdir()}
     assert backup is not None and backup.name in names
     assert len(names) == 5

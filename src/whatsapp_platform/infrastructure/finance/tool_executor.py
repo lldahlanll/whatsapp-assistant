@@ -362,7 +362,10 @@ class FinanceToolExecutor:
             return json.dumps({
                 "status": "error",
                 "error_code": "SYSTEM_ERROR",
-                "message": "Database sedang gangguan, jadi permintaan ini gagal diproses. Minta pengguna mencoba lagi.",
+                "message": (
+                    "Database sedang gangguan dan hasil permintaan ini belum pasti. Jangan ulangi sekarang; "
+                    "minta pengguna mengecek riwayat dulu sebelum mencoba lagi."
+                ),
             }, ensure_ascii=False)
         except Exception as exc:
             logger.error("Finance tool execution error", tool=tool_name, error=str(exc))

@@ -104,6 +104,16 @@ Container `whatsapp-postgres` menyala lebih dulu, dan bot menunggu sampai databa
 database `whatsapp` dibuat otomatis **hanya saat volume `postgres_data` masih kosong**. Mengubah `.env.postgres`
 setelah itu tidak mengubah password di database; pakai `ALTER ROLE` lewat `docker exec -it whatsapp-postgres psql -U postgres`.
 
+Jika `whatsapp-postgres` tidak pernah `healthy` pada pemasangan **pertama**, biasanya password di `.env.postgres` masih
+kosong (cek `docker logs whatsapp-postgres`). Isi password, lalu buat ulang volumenya. Perintah ini **menghapus isi
+database**, jadi hanya untuk pemasangan yang belum pernah berhasil:
+
+```bash
+docker compose rm -sf postgres
+docker volume rm whatsapp-assistant_postgres_data   # nama lengkapnya: docker volume ls | grep postgres_data
+docker compose up -d --wait postgres
+```
+
 ---
 
 ## 5. Pairing WhatsApp
@@ -197,19 +207,34 @@ Exit code 0 = bersih, 1 = ada temuan. Jalankan sebelum dan sesudah deploy yang m
 
 ### Memulihkan backup
 
-Database lama hanya diganti namanya, jadi masih bisa dikembalikan jika pemulihan gagal:
+Database lama hanya diganti namanya, jadi masih bisa dikembalikan jika pemulihan gagal. Perintahnya disambung dengan
+`&&` supaya berhenti di langkah yang gagal dan bot tidak menyala dengan database kosong:
 
 ```bash
 BACKUP=~/nara-backups/whatsapp-20261215T190000Z.dump   # ganti dengan backup yang dipilih
 
-docker compose stop app
-docker exec whatsapp-postgres psql -U postgres -c 'ALTER DATABASE whatsapp RENAME TO whatsapp_lama'
-docker exec whatsapp-postgres createdb -U postgres -O whatsapp_app whatsapp
-docker exec -i whatsapp-postgres pg_restore -U whatsapp_app -d whatsapp --no-owner --exit-on-error < "$BACKUP"
-docker compose start app
+test -s "$BACKUP" \
+  && docker compose stop app \
+  && docker exec whatsapp-postgres psql -U postgres -c 'ALTER DATABASE whatsapp RENAME TO whatsapp_lama' \
+  && docker exec whatsapp-postgres createdb -U postgres -O whatsapp_app whatsapp \
+  && docker exec -i whatsapp-postgres pg_restore -U whatsapp_app -d whatsapp --no-owner --single-transaction < "$BACKUP" \
+  && docker compose start app \
+  && echo "PEMULIHAN BERHASIL"
 ```
 
-Setelah yakin hasilnya benar: `docker exec whatsapp-postgres dropdb -U postgres whatsapp_lama`.
+Setelah memeriksa isinya benar: `docker exec whatsapp-postgres dropdb -U postgres whatsapp_lama`.
+
+**Jika tulisan `PEMULIHAN BERHASIL` tidak muncul**, jangan hapus `whatsapp_lama`, karena itu data aslinya. Lihat dulu
+database apa saja yang ada dengan `docker exec whatsapp-postgres psql -U postgres -l`:
+
+- `whatsapp_lama` **tidak ada**: data belum tersentuh. Perbaiki penyebabnya, lalu `docker compose start app`.
+- `whatsapp_lama` **ada**: kembalikan dengan perintah ini, lalu ulangi pemulihan jika perlu.
+
+```bash
+docker exec whatsapp-postgres dropdb -U postgres --if-exists whatsapp \
+  && docker exec whatsapp-postgres psql -U postgres -c 'ALTER DATABASE whatsapp_lama RENAME TO whatsapp' \
+  && docker compose start app
+```
 
 ### Backup harian ke luar server
 
@@ -285,7 +310,7 @@ cp .env.postgres.example .env.postgres && chmod 600 .env.postgres
 nano .env.postgres                                             # dua password dari `openssl rand -hex 24`
 
 docker compose build app
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres    # harus `Healthy` sebelum lanjut
 ```
 
 **2. Backup terakhir dengan versi SQLite, lalu hentikan bot**
@@ -308,11 +333,14 @@ nano .env.docker    # ganti DATABASE_URL (lihat .env.postgres.example), hapus AI
 IMPORT="docker compose run --rm --entrypoint python app -m whatsapp_platform.infrastructure.database.import_sqlite \
   --session-db storage/session.db --ai-db storage/ai_data.db"
 
-docker compose run --rm --entrypoint alembic app upgrade head
-$IMPORT --dry-run
-$IMPORT
-docker compose run --rm --entrypoint python app scripts/reconcile_finance.py
+docker compose run --rm --entrypoint alembic app upgrade head \
+  && $IMPORT --dry-run \
+  && $IMPORT \
+  && docker compose run --rm --entrypoint python app scripts/reconcile_finance.py
 ```
+
+Lanjut ke langkah 5 **hanya** jika muncul `Selesai, semua baris cocok.` dan `HASIL: OK`. Jika tidak, bot lama bisa
+langsung dinyalakan lagi lewat [Kembali ke SQLite](#kembali-ke-sqlite).
 
 Pemindah data membandingkan setiap nilai setelah menulis. Jika ada satu saja yang berbeda, tidak ada yang tersimpan.
 File SQLite hanya dibaca.

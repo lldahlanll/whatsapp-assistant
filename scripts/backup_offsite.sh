@@ -59,7 +59,13 @@ count=0
 while IFS= read -r path; do
     [[ -n "$path" ]] || continue
     name="$(basename "$path")"
+    # Hanya dua jenis ini yang ikut upload dan rotasi di bawah; jenis lain jangan sampai terlewat diam-diam.
+    [[ "$name" == *.dump || "$name" == *.db ]] || fail "Jenis file backup tidak dikenal: $name"
     docker cp "$CONTAINER:$path" "$BACKUP_DIR/$name" >/dev/null || fail "Gagal menyalin $path dari container."
+    if [[ "$name" == *.db ]]; then  # image versi SQLite (lihat 'Kembali ke SQLite' di DEPLOY.md)
+        gzip -f "$BACKUP_DIR/$name"
+        name="$name.gz"
+    fi
     chmod 600 "$BACKUP_DIR/$name"
     log "Tersimpan: $BACKUP_DIR/$name"
     count=$((count + 1))

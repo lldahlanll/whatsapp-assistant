@@ -146,22 +146,33 @@ async def _current_revisions(database_url: str) -> set[str] | None:
         await conn.close()
 
 
-def _head_revisions(project_root: Path) -> set[str]:
+def _migration_scripts(project_root: Path) -> ScriptDirectory:
     config = Config(str(project_root / "alembic.ini"))
     config.set_main_option("script_location", str(project_root / "alembic"))
-    return set(ScriptDirectory.from_config(config).get_heads())
+    return ScriptDirectory.from_config(config)
 
 
 def backup_before_migration(
     database_url: str, project_root: Path, backup_root: Path, keep: int = 5
 ) -> Path | None:
-    """Backup jika database berisi dan masih ada migrasi tertunda. None = tidak perlu backup."""
+    """Backup jika database berisi dan masih ada migrasi tertunda. None = tidak perlu backup.
+
+    BackupError jika backup gagal atau skema database lebih baru dari versi bot ini.
+    """
     try:
         current = asyncio.run(_current_revisions(database_url))
     except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
         raise BackupError(f"Tidak bisa membaca database: {exc or type(exc).__name__}") from exc
-    if current is None or current == _head_revisions(project_root):
+    scripts = _migration_scripts(project_root)
+    if current is None or current == set(scripts.get_heads()):
         return None
+    if unknown := current - {script.revision for script in scripts.walk_revisions()}:
+        # Terjadi setelah image di-rollback. Bot akan restart berulang; backup di sini hanya akan
+        # menggeser backup pra-migrasi, yang justru dibutuhkan untuk memulihkan database.
+        raise BackupError(
+            f"Database memakai revisi {', '.join(sorted(unknown))} yang tidak dikenal, jadi lebih baru dari versi "
+            "bot ini. Pulihkan backup sebelum migrasi (lihat DEPLOY.md) atau pasang kembali versi yang baru."
+        )
 
     revision = "-".join(sorted(current)) or "base"
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")

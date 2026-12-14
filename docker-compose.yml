@@ -58,8 +58,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/init-app-role.sh:ro
     healthcheck:
-      # -h: saat inisialisasi, server sementara hanya mendengar di socket dan belum boleh dianggap siap.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "whatsapp_app", "-d", "whatsapp"]
+      # Login sungguhan, bukan pg_isready: jika init gagal (mis. APP_DB_PASSWORD kosong), server tetap
+      # menyala tanpa akun bot. -h: saat inisialisasi, server sementara hanya mendengar di socket.
+      test: ["CMD", "psql", "-h", "127.0.0.1", "-U", "whatsapp_app", "-d", "whatsapp", "-qAtc", "SELECT 1"]
       interval: 10s
       timeout: 5s
       retries: 12

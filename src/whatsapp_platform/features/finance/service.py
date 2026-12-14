@@ -27,6 +27,7 @@ from whatsapp_platform.domain.entities.finance import (
 )
 from whatsapp_platform.domain.exceptions import (
     FinanceBalanceConflictError,
+    FinanceTransactionChangedError,
     FinanceTransactionConflictError,
 )
 from whatsapp_platform.features.finance.default_categories import (
@@ -70,6 +71,10 @@ class TransactionNotFoundError(FinanceServiceError):
 
 
 class TransactionAlreadyReversedError(FinanceServiceError):
+    pass
+
+
+class TransactionChangedError(FinanceServiceError):
     pass
 
 
@@ -154,6 +159,10 @@ def _translate_conflicts() -> Iterator[None]:
     except FinanceBalanceConflictError as exc:
         raise InsufficientBalanceError(
             "Saldo rekening tidak mencukupi (saldo berubah saat diproses). Cek saldo lalu coba lagi."
+        ) from exc
+    except FinanceTransactionChangedError as exc:
+        raise TransactionChangedError(
+            "Transaksi ini baru saja berubah, jadi koreksi ini tidak disimpan. Cek riwayat lalu coba lagi."
         ) from exc
     except FinanceTransactionConflictError as exc:
         raise TransactionAlreadyReversedError("Transaksi sudah pernah di-reverse.") from exc
@@ -885,6 +894,7 @@ class FinanceService:
             saved = await self._repo.update_transaction_atomic(
                 transaction=updated_tx,
                 balance_deltas=balance_deltas,
+                original=orig_tx,
             )
         logger.info(
             "Transaction updated atomically",
