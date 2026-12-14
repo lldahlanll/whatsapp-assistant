@@ -6,6 +6,8 @@ Handles two distinct disconnect scenarios:
    pairing (gateway.connect) so a fresh QR code is presented without
    requiring a full process restart.
 2. **Network / transient disconnect**: Normal exponential backoff reconnect.
+   Only one loop runs at a time: the WhatsApp client emits a disconnect event
+   for every failed attempt, and one loop per event would multiply without end.
 """
 
 import asyncio
@@ -43,8 +45,23 @@ class ExponentialBackoffReconnector:
         self.base_delay = base_delay
         self.max_delay = max_delay
         self.max_attempts = max_attempts
+        self._reconnecting = False
+        self._logouts = 0
 
     async def on_disconnected(self, event: SessionDisconnected) -> None:
+        if _is_logout(event.reason):
+            await self._handle_disconnect(event)
+            return
+        if self._reconnecting:
+            logger.debug("Reconnect already in progress", session_id=event.session_id)
+            return
+        self._reconnecting = True
+        try:
+            await self._handle_disconnect(event)
+        finally:
+            self._reconnecting = False
+
+    async def _handle_disconnect(self, event: SessionDisconnected) -> None:
         logger.warning(
             "Session disconnected, starting reconnect handler",
             session_id=event.session_id,
@@ -58,6 +75,7 @@ class ExponentialBackoffReconnector:
         # Case 1: User logged out from Android → re-initiate pairing (new QR)
         # ------------------------------------------------------------------
         if _is_logout(event.reason):
+            self._logouts += 1  # menghentikan loop sambung ulang yang sedang berjalan
             logger.warning(
                 "Session was logged out remotely — re-initiating pairing for new QR code",
                 session_id=event.session_id,
@@ -84,6 +102,7 @@ class ExponentialBackoffReconnector:
         # Case 2: Transient disconnect (network, server blip) → backoff retry
         # ------------------------------------------------------------------
         attempts = 0
+        logouts = self._logouts
         while attempts < self.max_attempts:
             attempts += 1
             delay = min(self.base_delay * (2 ** (attempts - 1)), self.max_delay)
@@ -91,11 +110,14 @@ class ExponentialBackoffReconnector:
                 "Attempting auto-reconnect", attempt=attempts, delay_seconds=delay
             )
             await asyncio.sleep(delay)
+            if self._logouts != logouts:
+                return
 
             try:
-                session.start_reconnect()
-                await self.session_repo.save(session)
-                await self.gateway.connect()
+                if not await self.gateway.is_connected():
+                    session.start_reconnect()
+                    await self.session_repo.save(session)
+                    await self.gateway.connect()
 
                 if await self.gateway.is_connected():
                     session.connect()
