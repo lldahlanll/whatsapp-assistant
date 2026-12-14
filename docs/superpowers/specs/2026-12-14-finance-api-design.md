@@ -1,7 +1,7 @@
 # Desain: API Keuangan untuk Aplikasi Flutter (hanya baca)
 
 - **Tanggal:** 2026-12-14
-- **Status:** Menunggu persetujuan
+- **Status:** Disetujui 2026-12-14
 - **Ukuran:** Proyek kecil-menengah: satu service baru di repo dan image yang sama
 - **Menggantikan:** `2026-12-13-dashboard-monitoring-design.md` (belum pernah dibangun)
 
