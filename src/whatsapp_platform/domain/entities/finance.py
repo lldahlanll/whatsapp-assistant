@@ -126,6 +126,8 @@ class CategorySummary:
     category_icon: str | None
     total: Decimal
     transaction_count: int
+    # None = pengeluaran tanpa kategori.
+    category_id: str | None = None
 
 
 @dataclass
