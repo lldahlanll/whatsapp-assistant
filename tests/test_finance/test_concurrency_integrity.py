@@ -232,3 +232,122 @@ def test_expired_pending_confirmations_are_pruned(monkeypatch: pytest.MonkeyPatc
     executor._confirmed_by_user("b", "reset_data", "all", "m2", False)
 
     assert list(executor._pending_confirmations) == [("b", "reset_data", "all")]
+
+
+# ── Penulisan bersamaan (PostgreSQL mengizinkan banyak penulis sekaligus) ────
+
+
+async def test_opposite_transfers_do_not_deadlock(env) -> None:
+    svc, _, _, _ = env
+    bca = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("1000000"))
+    bri = await svc.create_account(OWNER, "BRI", AccountType.BANK, Decimal("1000000"))
+
+    results = await asyncio.gather(
+        *[
+            svc.transfer(OWNER, Decimal("1000"), *((bca.id, bri.id) if i % 2 else (bri.id, bca.id)))
+            for i in range(40)
+        ],
+        return_exceptions=True,
+    )
+
+    assert [r for r in results if isinstance(r, Exception)] == []
+    assert {a.balance for a in await svc.get_accounts(OWNER)} == {Decimal("1000000")}
+
+
+async def test_delete_uses_amount_from_concurrent_edit(env) -> None:
+    svc, repo, _, _ = env
+    acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))
+    for _ in range(20):
+        tx = await svc.add_expense(OWNER, Decimal("10000"), "kopi", account_id=acc.id)
+        edited = dataclasses.replace(tx, amount=Decimal("15000"))
+        _, deleted = await asyncio.gather(
+            repo.update_transaction_atomic(edited, {acc.id: Decimal("-5000")}),
+            repo.delete_transaction(tx.id, OWNER),
+            return_exceptions=True,
+        )
+        assert deleted is True
+        assert (await svc.get_accounts(OWNER))[0].balance == Decimal("100000")
+
+
+async def test_reset_audits_every_row_written_concurrently(env) -> None:
+    svc, repo, engine, _ = env
+    reset_repo = SQLAlchemyFinanceRepository(repo._session_factory)  # tanpa pg_dump agar benar-benar bersamaan
+    stop = asyncio.Event()
+    saved: list[str] = []
+
+    async def keep_writing(account_id: str) -> None:
+        while not stop.is_set():
+            try:
+                tx = await svc.add_expense(OWNER, Decimal("1"), "kopi", account_id=account_id)
+            except Exception:  # rekening sudah di-reset: pencatatan memang harus ditolak
+                return
+            saved.append(tx.id)
+
+    for _ in range(8):
+        stop.clear()
+        acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("1000000"))
+        writers = [asyncio.create_task(keep_writing(acc.id)) for _ in range(6)]
+        await asyncio.sleep(0.15)
+        await reset_repo.reset_all_data(OWNER)
+        stop.set()
+        await asyncio.gather(*writers)
+
+    async with engine.connect() as conn:
+        audited = set(
+            (
+                await conn.execute(
+                    text("SELECT entity_id FROM finance_audit_log WHERE action = 'reset' AND entity_type = 'transaction'")
+                )
+            ).scalars()
+        )
+        remaining = set((await conn.execute(text("SELECT id FROM finance_transactions"))).scalars())
+    assert saved
+    assert set(saved) - audited - remaining == set()  # terhapus tanpa jejak
+    assert remaining == set()  # transaksi yatim pada rekening yang sudah dihapus
+
+
+async def test_long_account_name_gets_clear_error(env) -> None:
+    from whatsapp_platform.features.finance.service import FinanceServiceError
+
+    svc, _, _, _ = env
+    with pytest.raises(FinanceServiceError, match="maksimal 100 karakter"):
+        await svc.create_account(OWNER, "x" * 101, AccountType.BANK)
+    assert (await svc.create_account(OWNER, "x" * 100, AccountType.BANK)).name == "x" * 100
+
+
+async def test_finance_command_reports_failure_when_database_is_down() -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from whatsapp_platform.features.commands.context import CommandContext
+    from whatsapp_platform.features.commands.handlers.finance import FinanceCommandHandler
+
+    engine, factory = create_engine_and_session_factory("postgresql+asyncpg://bot:rahasia@127.0.0.1:1/x")
+    ctx = MagicMock(spec=CommandContext)
+    ctx.message = MagicMock()
+    ctx.message.sender_jid = OWNER
+    ctx.message.chat_jid.is_group = False
+    ctx.command = MagicMock(args=["keluar", "10rb", "kopi"])
+    ctx.reply = AsyncMock()
+    await FinanceCommandHandler(FinanceService(SQLAlchemyFinanceRepository(factory))).handle(ctx)
+    await engine.dispose()
+
+    [answer] = [c.args[0].lower() for c in ctx.reply.call_args_list]
+    assert "gagal" in answer or "kesalahan" in answer
+    assert "berhasil" not in answer and "tercatat" not in answer and "rahasia" not in answer
+
+
+async def test_ai_tool_does_not_leak_database_error() -> None:
+    import json
+
+    from whatsapp_platform.domain.value_objects.jid import JID
+    from whatsapp_platform.infrastructure.finance.tool_executor import FinanceToolExecutor
+
+    jid = JID.parse(OWNER)
+    engine, factory = create_engine_and_session_factory("postgresql+asyncpg://bot:rahasia@127.0.0.1:1/x")
+    executor = FinanceToolExecutor(FinanceService(SQLAlchemyFinanceRepository(factory)))
+    raw = await executor.execute("finance_create_account", {"name": "BCA", "initial_balance": 12345}, jid, jid)
+    await engine.dispose()
+    data = json.loads(raw)
+    assert data["status"] == "error"
+    assert "gangguan" in data["message"]
+    assert "127.0.0.1" not in raw

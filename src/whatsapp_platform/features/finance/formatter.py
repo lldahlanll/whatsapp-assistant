@@ -345,5 +345,11 @@ def format_audit_log(entries: list[FinanceAuditEntry]) -> str:
     return "\n".join(lines)
 
 
+FINANCE_SYSTEM_ERROR = (
+    "Gagal memproses perintah keuangan karena gangguan sistem. "
+    "Cek `!finance riwayat` sebelum mencoba lagi."
+)
+
+
 def format_finance_error(exc: Exception) -> str:
     return str(exc)

@@ -5,10 +5,14 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
+import structlog
+
 from whatsapp_platform.domain.entities.finance import AccountType
+from whatsapp_platform.domain.exceptions import DomainException
 from whatsapp_platform.features.commands.base import BaseCommandHandler
 from whatsapp_platform.features.commands.context import CommandContext
 from whatsapp_platform.features.finance.formatter import (
+    FINANCE_SYSTEM_ERROR,
     format_accounts_list,
     format_audit_log,
     format_balance,
@@ -30,6 +34,8 @@ from whatsapp_platform.features.finance.service import (
     InsufficientBalanceError,
 )
 from whatsapp_platform.shared.utils.timezone import now_local
+
+logger = structlog.get_logger()
 
 _INCOME_SUBCOMMANDS = ("masuk", "income", "pemasukan", "in", "tambah", "topup", "top-up")
 _EXPENSE_SUBCOMMANDS = ("keluar", "expense", "pengeluaran", "out")
@@ -194,8 +200,12 @@ class FinanceCommandHandler(BaseCommandHandler):
             )
         except FinanceServiceError as exc:
             await ctx.reply(format_finance_error(exc))
-        except Exception as exc:
+        except (DomainException, ValueError) as exc:
             await ctx.reply(format_finance_error(exc))
+        except Exception as exc:
+            # Galat database bisa memuat SQL dan nominal; cukup di log, jangan dikirim ke chat.
+            logger.error("Finance command failed", sub=sub, error_type=type(exc).__name__, exc_info=True)
+            await ctx.reply(FINANCE_SYSTEM_ERROR)
 
     # ── Sub-command handlers ──────────────────────────────────────────────────
 

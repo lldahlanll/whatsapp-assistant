@@ -100,13 +100,14 @@ class ReversalTransactionError(FinanceServiceError):
 
 
 
-# Saldo disimpan sebagai REAL di SQLite (presisi ~15 digit). Batasi nominal & pembulatan agar tetap eksak.
+# Kolom uang NUMERIC(18,2): nominal dibulatkan 2 desimal dan dibatasi agar saldo tidak melebihi kolom.
 MAX_AMOUNT = Decimal("1000000000000")  # 1 triliun
 _CENTS = Decimal("0.01")
 
 # Kategori buatan user: batas jumlah per user dan panjang nama.
 MAX_CUSTOM_CATEGORIES = 50
 CATEGORY_NAME_MAX_LEN = 40
+ACCOUNT_NAME_MAX_LEN = 100  # batas kolom finance_accounts.name
 DEFAULT_CUSTOM_CATEGORY_ICON = "🏷️"
 
 
@@ -197,6 +198,8 @@ class FinanceService:
         initial_balance: Decimal = Decimal("0"),
         currency: str = "IDR",
     ) -> FinanceAccount:
+        if len(name) > ACCOUNT_NAME_MAX_LEN:
+            raise FinanceServiceError(f"Nama rekening maksimal {ACCOUNT_NAME_MAX_LEN} karakter.")
         account = FinanceAccount(
             id=str(uuid.uuid4()),
             owner_jid=owner_jid,

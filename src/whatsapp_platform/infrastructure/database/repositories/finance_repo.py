@@ -160,6 +160,15 @@ def _add_audit(
     )
 
 
+async def _lock_owner(session: AsyncSession, owner_jid: str) -> None:
+    """Antre penulisan data finance satu pemilik sampai transaksi database selesai.
+
+    Harus jadi perintah pertama di transaksi: baris yang dibaca sesudahnya dijamin tidak diubah
+    penulis lain. Tanpa ini transfer berlawanan bisa deadlock, dan hapus/reset bisa memakai data basi.
+    """
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(owner_jid, 0))))
+
+
 class SQLAlchemyFinanceRepository(IFinanceRepository):
     def __init__(
         self,
@@ -177,6 +186,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def create_account(self, account: FinanceAccount) -> FinanceAccount:
         async with self._session() as session:
+            await _lock_owner(session, account.owner_jid)
             model = FinanceAccountModel(
                 id=account.id,
                 owner_jid=account.owner_jid,
@@ -220,7 +230,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
     async def update_account_balance(self, account_id: str, new_balance: Decimal) -> None:
         async with self._session() as session:
             result = await session.execute(
-                select(FinanceAccountModel).where(FinanceAccountModel.id == account_id)
+                select(FinanceAccountModel).where(FinanceAccountModel.id == account_id).with_for_update()
             )
             m = result.scalar_one_or_none()
             if m:
@@ -229,6 +239,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def delete_account(self, account_id: str, owner_jid: str) -> bool:
         async with self._session() as session:
+            await _lock_owner(session, owner_jid)
             result = await session.execute(
                 select(FinanceAccountModel).where(
                     FinanceAccountModel.id == account_id,
@@ -252,6 +263,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def create_category(self, category: FinanceCategory) -> FinanceCategory:
         async with self._session() as session:
+            await _lock_owner(session, category.owner_jid)
             model = FinanceCategoryModel(
                 id=category.id,
                 owner_jid=category.owner_jid,
@@ -334,6 +346,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def delete_category(self, owner_jid: str, category_id: str) -> bool:
         async with self._session() as session:
+            await _lock_owner(session, owner_jid)
             model = (
                 await session.execute(
                     select(FinanceCategoryModel).where(
@@ -357,6 +370,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def add_transaction(self, transaction: FinanceTransaction) -> FinanceTransaction:
         async with self._session() as session:
+            await _lock_owner(session, transaction.owner_jid)
             model = FinanceTransactionModel(
                 id=transaction.id,
                 human_tx_id=transaction.human_tx_id,
@@ -399,6 +413,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
     ) -> FinanceTransaction:
         async with self._session() as session:
             async with session.begin():
+                await _lock_owner(session, transaction.owner_jid)
                 model = FinanceTransactionModel(
                     id=transaction.id,
                     human_tx_id=transaction.human_tx_id,
@@ -433,6 +448,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
     ) -> FinanceTransaction:
         async with self._session() as session:
             async with session.begin():
+                await _lock_owner(session, owner_jid)
                 # Conditional update: dua reversal bersamaan hanya satu yang lolos.
                 orig_result = await session.execute(
                     update(FinanceTransactionModel)
@@ -489,6 +505,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
     ) -> FinanceTransaction:
         async with self._session() as session:
             async with session.begin():
+                await _lock_owner(session, transaction.owner_jid)
                 values: dict[str, Any] = {
                     "amount": transaction.amount,
                     "description": transaction.description,
@@ -718,6 +735,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         """Soft delete transaksi (baris tetap ada, ditandai deleted_at) dan kembalikan saldo."""
         async with self._session() as session:
             async with session.begin():
+                await _lock_owner(session, owner_jid)
                 result = await session.execute(
                     select(FinanceTransactionModel).where(
                         (FinanceTransactionModel.id == tx_id)
@@ -951,8 +969,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                 # Backstop atomik: rekening nonaktif tidak boleh bertransaksi lagi.
                 stmt = stmt.where(FinanceAccountModel.is_active.is_(True))
                 if delta < 0:
-                    # round(): saldo disimpan sebagai REAL di SQLite; hindari penolakan salah akibat error float.
-                    stmt = stmt.where(func.round(FinanceAccountModel.balance + delta, 2) >= 0)
+                    stmt = stmt.where(FinanceAccountModel.balance + delta >= 0)
             result = await session.execute(stmt)
             if result.rowcount != 1:
                 raise FinanceBalanceConflictError(acc_id)
@@ -987,6 +1004,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
 
     async def upsert_budget(self, budget: FinanceBudget) -> FinanceBudget:
         async with self._session() as session:
+            await _lock_owner(session, budget.owner_jid)
             result = await session.execute(
                 select(FinanceBudgetModel).where(
                     FinanceBudgetModel.owner_jid == budget.owner_jid,
@@ -1074,6 +1092,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         self, owner_jid: str, category_id: str, month: int, year: int
     ) -> bool:
         async with self._session() as session:
+            await _lock_owner(session, owner_jid)
             result = await session.execute(
                 select(FinanceBudgetModel).where(
                     FinanceBudgetModel.owner_jid == owner_jid,
@@ -1114,6 +1133,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
     ) -> int:
         target = year * 12 + month
         async with self._session() as session:
+            await _lock_owner(session, owner_jid)
             existing = set(
                 (
                     await session.execute(
@@ -1263,6 +1283,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             await asyncio.to_thread(self._pre_destructive_snapshot, "pre-reset")
 
         async with self._session() as session:
+            await _lock_owner(session, owner_jid)
             # Urutan penting: hapus dependant dulu sebelum parent
             counts: dict[str, int] = {}
 
