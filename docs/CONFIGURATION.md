@@ -59,7 +59,7 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 | `API_DOCS_ENABLED` | `false` | Buka `/docs`, `/redoc`, `/openapi.json` |
 | `API_CORS_ORIGINS` | _(kosong)_ | Origin browser yang diizinkan (comma-separated). Kosong = CORS mati |
 | `API_BIND` | `127.0.0.1` | Hanya docker-compose: alamat host untuk publish port API |
-| `API_PORT` | `8077` | Port API server |
+| `API_PORT` | `8000` | Port API server (`.env.example` dan docker-compose memakai `8077`) |
 | `API_KEY` | _(kosong)_ | Secret key untuk autentikasi `X-API-Key`. Kosong = semua endpoint `/api/v1/*` ditolak (503); `/health` tetap terbuka |
 
 **Endpoints yang tersedia** (jika `API_ENABLED=true`):
@@ -68,13 +68,15 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 |---|---|---|
 | `GET` | `/health` | Liveness: proses API hidup |
 | `GET` | `/health/ready` | Readiness: 200 hanya jika terhubung ke WhatsApp, selain itu 503 |
-| `GET` | `/docs` | Swagger/OpenAPI documentation |
-| `POST` | `/api/messages/send` | Kirim pesan teks |
-| `GET` | `/api/session/status` | Status sesi WhatsApp |
+| `GET` | `/docs` | Swagger/OpenAPI documentation (hanya jika `API_DOCS_ENABLED=true`) |
+| `POST` | `/api/v1/messages/send` | Kirim pesan teks |
+| `GET` | `/api/v1/messages/{jid}/history` | Riwayat pesan sebuah chat |
+| `GET` | `/api/v1/session` | Status sesi WhatsApp |
+| `POST` | `/api/v1/session/disconnect` | Putuskan sesi WhatsApp |
 
 **Contoh request dengan API key:**
 ```bash
-curl -H "X-API-Key: your-secret-key" http://localhost:8077/api/session/status
+curl -H "X-API-Key: your-secret-key" http://localhost:8077/api/v1/session
 ```
 
 ---

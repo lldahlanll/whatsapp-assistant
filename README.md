@@ -21,6 +21,8 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - Konteks percakapan multi-turn dengan history
 - Intent routing otomatis: chat, finance, vision
 - Support **image/vision analysis** (kirim gambar + pertanyaan)
+- **Voice note** — ditranskripsi dengan Groq Whisper lalu diproses seperti pesan teks (butuh `GROQ_API_KEYS`)
+- **Memori per pengguna** — AI mengingat fakta yang kamu minta, bisa dilihat dan dihapus kapan saja
 - Per-chat model override & konfigurasi
 
 ### 💰 Manajemen Keuangan Pribadi
@@ -47,15 +49,12 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 ### 🌐 REST API (FastAPI)
 - `GET /health` — Liveness check
 - `GET /health/ready` — Readiness: 200 hanya jika terhubung ke WhatsApp
-- `POST /api/messages/send` — Kirim pesan teks
-- `GET /api/session/status` — Status sesi WhatsApp
-- Otentikasi via `X-API-Key` header
-- Auto-generated OpenAPI/Swagger docs di `/docs`
-
-### 📄 Media Processing
-- **OCR** — Ekstrak teks dari gambar (Pillow)
-- **PDF Text Extractor** — Ekstrak teks dari dokumen PDF (PyMuPDF)
-- **Audio Transcription** — Pipeline fallback untuk transkripsi audio
+- `POST /api/v1/messages/send` — Kirim pesan teks
+- `GET /api/v1/messages/{jid}/history` — Riwayat pesan sebuah chat
+- `GET /api/v1/session` — Status sesi WhatsApp
+- `POST /api/v1/session/disconnect` — Putuskan sesi WhatsApp
+- Semua endpoint `/api/v1/*` butuh header `X-API-Key`; selama `API_KEY` kosong, endpoint tersebut membalas 503
+- Swagger docs di `/docs` mati secara default, aktifkan dengan `API_DOCS_ENABLED=true` (jangan di production)
 
 ### ⚙️ Infrastruktur & DevOps
 - **Async-first** — Full `asyncio` untuk performa optimal
@@ -72,7 +71,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                      PRESENTATION LAYER                         │
-│           (FastAPI REST API, CLI, Event Handlers)                │
+│           (FastAPI REST API)                                    │
 ├──────────────────────────────────────────────────────────────────┤
 │                      FEATURE MODULES (Vertical Slices)          │
 │  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌───────────────────┐  │
@@ -130,7 +129,12 @@ GEMINI_API_KEYS="your-api-key"
 GROQ_API_KEYS="your-api-key"
 # atau
 OPENROUTER_API_KEYS="your-api-key"
+
+# Nomor yang boleh menjalankan !ai on/off/reset/model/stats
+AI_ADMIN_JIDS="628123456789"
 ```
+
+> ⚠️ AI mati secara default di setiap chat. Isi `AI_ADMIN_JIDS` dengan nomormu (bukan nomor bot), lalu kirim `!ai on` di chat yang diinginkan.
 
 > 📖 Lihat [docs/CONFIGURATION.md](docs/CONFIGURATION.md) untuk penjelasan lengkap semua variabel environment.
 
@@ -168,15 +172,17 @@ Semua perintah diawali dengan prefix `!` (bisa dikustomisasi via `COMMAND_PREFIX
 
 | Perintah | Deskripsi |
 |---|---|
-| `!ai on` | Aktifkan AI auto-reply di chat ini |
-| `!ai off` | Nonaktifkan AI auto-reply |
+| `!ai on` | Aktifkan AI auto-reply di chat ini 🔒 |
+| `!ai off` | Nonaktifkan AI auto-reply 🔒 |
 | `!ai status` | Cek status AI & model yang digunakan |
-| `!ai reset` | Reset konteks percakapan AI |
-| `!ai model <nama>` | Ganti model AI per-chat |
-| `!ai stats` | Statistik penggunaan LLM (daily counters, key pool) |
+| `!ai reset` | Reset konteks percakapan AI 🔒 |
+| `!ai model <nama>` | Ganti model AI per-chat 🔒 |
+| `!ai stats` | Statistik penggunaan LLM (daily counters, key pool) 🔒 |
 | `!ai memori` | Lihat hal yang diingat AI tentangmu di chat ini |
 | `!ai ingat <fakta>` | Minta AI mengingat sesuatu (nama panggilan, preferensi, dll.) |
 | `!ai lupa <nomor\|teks\|semua>` | Hapus memori AI milikmu |
+
+> 🔒 Khusus nomor yang terdaftar di `AI_ADMIN_JIDS`.
 
 ### Keuangan (`!finance`)
 
@@ -192,6 +198,9 @@ Semua perintah diawali dengan prefix `!` (bisa dikustomisasi via `COMMAND_PREFIX
 | `!finance rekening baru` | `!finance rekening baru GoPay ewallet 200rb` | Buat rekening baru |
 | `!finance rekening hapus` | `!finance rekening hapus BCA` | Hapus rekening |
 | `!finance budget` | `!finance budget makan 1jt` | Atur budget kategori |
+| `!finance budget hapus` | `!finance budget hapus makan` | Hapus budget kategori |
+| `!finance kategori` | `!finance kategori tambah keluar Kopi` | Lihat, tambah, atau hapus kategori |
+| `!finance dihapus` | `!finance dihapus 10` | Riwayat data yang pernah dihapus |
 | `!finance reset` | `!finance reset` | Preview/reset semua data |
 
 > 💡 **Atau cukup ngobrol natural** (jika AI aktif): _"catat pengeluaran 50rb buat makan siang"_, _"berapa saldo aku?"_, _"laporan keuangan bulan ini"_
@@ -259,9 +268,8 @@ whatsapp-assistant/
 │   │   ├── config/            # Pydantic Settings
 │   │   └── logging/           # Structured logging
 │   ├── presentation/
-│   │   ├── api/               # FastAPI REST endpoints
-│   │   ├── cli/               # CLI interface
-│   │   └── events/            # Domain event presenters
+│   │   └── api/               # FastAPI REST endpoints
+│   ├── shared/                # Utilitas bersama (zona waktu, media)
 │   ├── container.py           # DI Container wiring
 │   └── app.py                 # Application lifecycle runner
 ├── docs/                      # 28+ dokumen teknis
