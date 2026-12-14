@@ -116,7 +116,7 @@ Kode galat: `unauthorized` 401, `not_found` 404, `method_not_allowed` 405, `inva
 - [ ] **Step 2: Implementasi** `deploy.sh` dan service `finance-api` (container `whatsapp-finance-api`, profil `finance-api`,
   jaringan `wa_net` + `shared_network` eksternal, tanpa port, filesystem hanya-baca, tanpa capability, healthcheck `/health`).
 - [ ] **Step 3: Dokumentasi.** Pemasangan API, langkah Nginx Proxy Manager, ganti token, dan pemulihan backup yang
-  menghentikan API dulu serta memakai `--no-privileges`.
+  menghentikan API dulu dan menjalankan ulang `setup_finance_reader.sh`.
 - [ ] **Step 4: Latihan** di project Compose dan jaringan terpisah dengan nama container lain: compose tetap sah tanpa
   `.env.finance-api` dan tanpa `shared_network`; pasang dari nol mengikuti `DEPLOY.md`; panggil API dari container lain di
   `shared_network`; password salah ditolak; PostgreSQL dimatikan lalu dinyalakan; pulihkan backup mengikuti panduan.

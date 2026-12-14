@@ -175,8 +175,9 @@ subdomain juga terlihat publik lewat catatan sertifikat HTTPS, jadi kerahasiaann
   memuat API ini.
 - `DEPLOY.md` memuat langkah subdomain dan sertifikat di Nginx Proxy Manager. Langkah itu dilakukan pemilik karena butuh
   login admin.
-- **Pemulihan backup berubah:** dump kini memuat hak akses `finance_reader`, dan `pg_restore` gagal jika akunnya belum ada.
-  Panduan ditambah `--no-privileges`, lalu `setup_finance_reader.sh` dijalankan ulang.
+- **Pemulihan backup berubah:** backup dibuat dengan `--no-privileges`, jadi setelah pemulihan `setup_finance_reader.sh`
+  dijalankan ulang. API juga harus dihentikan dulu, karena PostgreSQL menolak mengganti nama database yang masih
+  dipakai.
 
 ## 9. Saat ada masalah
 
