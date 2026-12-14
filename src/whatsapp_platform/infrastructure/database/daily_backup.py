@@ -50,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        print(create_daily_backup(Settings().database_url, args.dest, keep=args.keep))
+        print(create_daily_backup(Settings().database_url, args.dest.resolve(), keep=args.keep))
     except (BackupError, ValueError, OSError) as exc:
         print(f"Backup gagal: {exc}", file=sys.stderr)
         return 1

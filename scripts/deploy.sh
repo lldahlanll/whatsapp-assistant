@@ -28,6 +28,9 @@ fail() { printf '\033[1;31m[deploy]\033[0m %s\n' "$*" >&2; exit 1; }
 
 if [[ "${1:-}" == "--rollback" ]]; then
     docker image inspect "$IMAGE:previous" >/dev/null 2>&1 || fail "Image $IMAGE:previous tidak ditemukan."
+    # Image dari masa SQLite tidak bisa membaca PostgreSQL, jadi jangan diam-diam dijalankan.
+    docker run --rm --network none --entrypoint sh "$IMAGE:previous" -c 'command -v pg_dump' >/dev/null 2>&1 \
+        || fail "$IMAGE:previous masih versi SQLite. Ikuti 'Kembali ke SQLite' di DEPLOY.md."
     log "Rollback ke image sebelumnya..."
     docker tag "$IMAGE:previous" "$IMAGE:latest"
     docker compose up -d --no-build "$SERVICE"
@@ -36,6 +39,9 @@ if [[ "${1:-}" == "--rollback" ]]; then
 fi
 
 [[ -f .env.docker ]] || fail ".env.docker belum ada. Salin dari .env.example lalu isi credentials."
+[[ -f .env.postgres ]] || fail ".env.postgres belum ada. Salin dari .env.postgres.example lalu isi password."
+grep -qE '^DATABASE_URL="?postgresql\+asyncpg://' .env.docker \
+    || fail "DATABASE_URL di .env.docker belum PostgreSQL. Ikuti 'Pindah dari SQLite' di DEPLOY.md."
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail "Ada perubahan lokal di VPS. Commit/stash dulu agar git pull aman."
 
 PREV_COMMIT="$(git rev-parse --short HEAD)"

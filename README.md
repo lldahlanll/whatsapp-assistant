@@ -58,7 +58,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 
 ### ⚙️ Infrastruktur & DevOps
 - **Async-first** — Full `asyncio` untuk performa optimal
-- **SQLAlchemy 2.0 Async** + **Alembic** auto-migration
+- **PostgreSQL 17** dengan **SQLAlchemy 2.0 Async** + **Alembic** auto-migration
 - **Structured logging** dengan `structlog`
 - **Docker & Docker Compose** siap deploy
 - **Graceful shutdown** dengan signal handling (SIGINT/SIGTERM)
@@ -100,7 +100,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 ### Prerequisites
 - Python >= 3.12
 - [uv](https://github.com/astral-sh/uv) package manager
-- Docker & Docker Compose (opsional, untuk deployment)
+- Docker & Docker Compose (untuk PostgreSQL, test, dan deployment)
 
 ### 1. Clone & Install
 
@@ -123,6 +123,9 @@ Konfigurasi minimal:
 SESSION_NAME="my_session"
 PAIRING_METHOD="qr"
 
+# Database
+DATABASE_URL="postgresql+asyncpg://postgres:dev@127.0.0.1:5432/whatsapp"
+
 # AI (minimal 1 provider)
 GEMINI_API_KEYS="your-api-key"
 # atau
@@ -135,6 +138,12 @@ AI_ADMIN_JIDS="628123456789"
 ```
 
 > ⚠️ AI mati secara default di setiap chat. Isi `AI_ADMIN_JIDS` dengan nomormu (bukan nomor bot), lalu kirim `!ai on` di chat yang diinginkan.
+
+Database untuk development:
+```bash
+docker run -d --name whatsapp-dev-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=whatsapp postgres:17
+```
 
 > 📖 Lihat [docs/CONFIGURATION.md](docs/CONFIGURATION.md) untuk penjelasan lengkap semua variabel environment.
 
@@ -212,7 +221,8 @@ Semua perintah diawali dengan prefix `!` (bisa dikustomisasi via `COMMAND_PREFIX
 ```bash
 # 1. Salin dan isi konfigurasi production
 cp .env.example .env.docker
-nano .env.docker
+cp .env.postgres.example .env.postgres
+nano .env.postgres .env.docker
 
 # 2. Build & jalankan
 docker-compose up -d --build
@@ -231,6 +241,11 @@ curl http://localhost:8077/health
 ## 🧪 Testing
 
 ```bash
+# Test memakai PostgreSQL sungguhan
+docker compose -f docker-compose.test.yml up -d --wait
+export TEST_DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:55432/postgres
+export PG_CLIENT_PREFIX="docker exec -i whatsapp-test-db"
+
 # Jalankan semua test
 uv run pytest
 

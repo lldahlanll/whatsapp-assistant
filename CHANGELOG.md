@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib
+  `postgresql+asyncpg://...`, `AI_DATABASE_PATH` dihapus, dan data AI kini satu database dengan data lain.
+  Data lama dipindah dengan `python -m whatsapp_platform.infrastructure.database.import_sqlite`; langkahnya ada di
+  DEPLOY.md. Sesi login WhatsApp tidak berubah.
+- Backup memakai `pg_dump` (`whatsapp-<waktu>.dump`). Salinan `backup_offsite.sh` yang dipakai cron harus diperbarui.
+- `scripts/reconcile_finance.py` membaca `DATABASE_URL`, tidak lagi menerima path file.
+
 ### Fixed
+- **Putus-sambung WhatsApp yang berlipat ganda**: setiap event terputus memulai proses sambung ulang baru, dan setiap
+  percobaan membuat klien WhatsApp baru untuk sesi yang sama. Kini hanya ada satu klien dan satu proses.
+- Transfer berlawanan, edit+hapus, dan reset yang bersamaan tidak lagi deadlock atau menghasilkan saldo salah.
+- Galat database tidak lagi dikirim mentah ke chat atau LLM.
+- `reset_finance.sh --jid` hanya menghapus data pemilik yang diminta.
 - **Bot tidak lagi mati diam-diam saat WhatsApp terputus**: watchdog koneksi membuat proses keluar dengan
   kode 1 jika WhatsApp terputus lebih dari `SESSION_WATCHDOG_TIMEOUT_SECONDS` (default 300 detik), sehingga
   Docker/systemd me-restart bot. Menunggu scan QR/pairing tidak dihitung. Sebelumnya reconnect menyerah
@@ -17,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Memori AI per pengguna**: fakta yang diminta diingat (lewat `!ai ingat <fakta>` atau kalimat seperti
-  "tolong ingat ya ...", "panggil aku ...") disimpan di SQLite (`user_memory`) dan disuntikkan ke system prompt.
+  "tolong ingat ya ...", "panggil aku ...") disimpan di database (`ai_user_memory`) dan disuntikkan ke system prompt.
   Scope per (chat, pengirim), dibatasi jumlah/karakter, dan teks berisi instruksi ke AI ditolak.
   Perintah baru: `!ai memori`, `!ai ingat`, `!ai lupa <nomor|teks|semua>`. Tool LLM: `memory_save`, `memory_forget`.
 - **Voice note**: voice note yang memicu AI ditranskripsi dengan Groq Whisper (key pool terpisah dari chat)

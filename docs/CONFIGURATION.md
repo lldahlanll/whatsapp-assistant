@@ -43,9 +43,16 @@ cp .env.example .env
 
 | Variable | Default | Deskripsi |
 |---|---|---|
-| `DATABASE_URL` | `sqlite+aiosqlite:///./storage/session.db` | Connection string database utama (SQLAlchemy format) |
+| `DATABASE_URL` | _(wajib diisi)_ | `postgresql+asyncpg://user:password@host:5432/database`. Selain PostgreSQL ditolak saat startup |
 
-Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Alembic.
+Skema dibuat dan di-migrasi otomatis saat startup dengan Alembic. Databasenya sendiri harus sudah ada; Docker Compose membuatnya dari `.env.postgres`:
+
+| Variable di `.env.postgres` | Deskripsi |
+|---|---|
+| `POSTGRES_PASSWORD` | Password akun admin `postgres`, hanya untuk perawatan |
+| `APP_DB_PASSWORD` | Password akun `whatsapp_app` yang dipakai bot; sama dengan yang di `DATABASE_URL` |
+
+Sesi login WhatsApp tetap file SQLite milik Neonize di `storage/`.
 
 ---
 
@@ -169,6 +176,7 @@ APP_ENV="development"
 DEBUG=true
 SESSION_NAME="dev_session"
 PAIRING_METHOD="qr"
+DATABASE_URL="postgresql+asyncpg://postgres:dev@127.0.0.1:5432/whatsapp"
 GEMINI_API_KEYS="your-gemini-key"
 ```
 
@@ -185,7 +193,7 @@ SESSION_NAME="prod_session"
 PAIRING_METHOD="qr"
 
 # Database
-DATABASE_URL="sqlite+aiosqlite:///./storage/session.db"
+DATABASE_URL="postgresql+asyncpg://whatsapp_app:your-db-password@postgres:5432/whatsapp"
 
 # REST API
 API_ENABLED=true
@@ -212,7 +220,7 @@ COMMAND_PREFIX="!"
 
 ## ⚠️ Tips Keamanan
 
-1. **Jangan pernah** commit file `.env` atau `.env.docker` ke Git
+1. **Jangan pernah** commit file `.env`, `.env.docker`, atau `.env.postgres` ke Git
 2. Gunakan **password yang kuat** untuk API keys
 3. Set `API_KEY` untuk proteksi REST API
 4. Rotate API keys secara berkala

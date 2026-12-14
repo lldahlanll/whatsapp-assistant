@@ -24,10 +24,11 @@ RUN uv sync --frozen --no-dev
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
 
-# Install runtime OS deps: neonize needs libstdc++ and libmagic
+# neonize butuh libstdc++ dan libmagic; backup butuh pg_dump dengan versi utama yang sama dengan server (17)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libstdc++6 \
     libmagic1 \
+    postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -145,6 +145,19 @@ async def test_source_files_are_unchanged(sources, pg_url) -> None:
     assert [hashlib.sha256(p.read_bytes()).hexdigest() for p in sources] == before
 
 
+async def test_includes_rows_still_in_the_wal_file(sources, pg_url) -> None:
+    """Setelah bot berhenti, data terbaru bisa masih ada di session.db-wal."""
+    writer = sqlite3.connect(sources[0])
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        _tx(writer, "t5", 7)
+        writer.commit()
+        assert (await import_sqlite(*sources, pg_url))["finance_transactions"] == 5
+    finally:
+        writer.close()
+
+
 async def test_new_context_after_import_gets_next_id(sources, pg_url, async_db_session_factory) -> None:
     await import_sqlite(*sources, pg_url)
     store = AIStore(async_db_session_factory)

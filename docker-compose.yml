@@ -6,6 +6,9 @@ services:
       dockerfile: Dockerfile
     container_name: whatsapp-platform
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     # Batasi log stdout Docker agar disk tidak penuh. Log permanen ada di volume app_logs (logs/app.log*).
     logging:
       driver: json-file
@@ -22,7 +25,7 @@ services:
       # Default hanya localhost VPS. Untuk akses dari luar, set API_BIND=0.0.0.0 dan taruh di belakang reverse proxy TLS.
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8077}:8077"
     volumes:
-      # SQLite databases + WhatsApp session file (stored as /app/storage/<session>.db)
+      # Sesi login WhatsApp (/app/storage/<session>.db, SQLite milik Neonize) dan backup database
       - app_storage:/app/storage
       # Logs
       - app_logs:/app/logs
@@ -39,8 +42,35 @@ services:
     networks:
       - wa_net
 
+  postgres:
+    image: postgres:17
+    container_name: whatsapp-postgres
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    env_file:
+      - .env.postgres
+    # Sengaja tanpa `ports`: database hanya bisa dijangkau dari jaringan wa_net.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/init-app-role.sh:ro
+    healthcheck:
+      # -h: saat inisialisasi, server sementara hanya mendengar di socket dan belum boleh dianggap siap.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "whatsapp_app", "-d", "whatsapp"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    # Beri waktu PostgreSQL menutup data dengan rapi.
+    stop_grace_period: 60s
+    networks:
+      - wa_net
+
 volumes:
   app_storage:
+  postgres_data:
   app_logs:
 
 networks:

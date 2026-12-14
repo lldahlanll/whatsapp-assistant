@@ -39,6 +39,18 @@ def test_daily_cli_prints_path(
     assert Path(lines[0]).is_file()
 
 
+def test_daily_cli_prints_absolute_path_for_default_dest(
+    seeded_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """backup_offsite.sh memberikan path ini ke `docker cp`, yang tidak mengenal WORKDIR."""
+    monkeypatch.setenv("DATABASE_URL", seeded_url)
+    monkeypatch.chdir(tmp_path)
+    assert main([]) == 0
+    path = Path(capsys.readouterr().out.strip())
+    assert path.is_absolute()
+    assert path.parent == tmp_path / "storage" / "backups" / "daily"
+
+
 def test_daily_cli_failure_exits_1_without_password(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
