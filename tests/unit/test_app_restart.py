@@ -55,7 +55,7 @@ class _FakeApp:
 
 @pytest.mark.asyncio
 async def test_on_whatsapp_dead_requests_restart_with_failure_code() -> None:
-    app = Application(Settings(session_name="test", database_url="sqlite+aiosqlite:///:memory:"))
+    app = Application(Settings(session_name="test", database_url="postgresql+asyncpg://bot@127.0.0.1:1/x"))
     assert app.exit_code is None
 
     await app._on_whatsapp_dead(301.0)

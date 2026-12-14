@@ -3,50 +3,51 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, Identity, Index, Integer, Numeric, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from whatsapp_platform.infrastructure.database.base import Base
+from whatsapp_platform.infrastructure.database.types import SafeString, SafeText, UTCDateTime
 
 
 class SessionModel(Base):
     __tablename__ = "whatsapp_sessions"
 
-    id: Mapped[str] = mapped_column(String(100), primary_key=True)
-    phone_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    id: Mapped[str] = mapped_column(SafeString(100), primary_key=True)
+    phone_number: Mapped[str | None] = mapped_column(SafeString(50), nullable=True)
     status: Mapped[str] = mapped_column(
-        String(50), nullable=False, default="INITIALIZING"
+        SafeString(50), nullable=False, default="INITIALIZING"
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC)
+        UTCDateTime, default=lambda: datetime.now(UTC)
     )
-    last_connected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_connected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     reconnect_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class MessageModel(Base):
     __tablename__ = "whatsapp_messages"
 
-    id: Mapped[str] = mapped_column(String(100), primary_key=True)
-    chat_jid: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    sender_jid: Mapped[str] = mapped_column(String(100), nullable=False)
-    text_content: Mapped[str | None] = mapped_column(Text, nullable=True)
-    media_type: Mapped[str] = mapped_column(String(30), nullable=False, default="TEXT")
-    direction: Mapped[str] = mapped_column(String(20), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")
+    id: Mapped[str] = mapped_column(SafeString(100), primary_key=True)
+    chat_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False, index=True)
+    sender_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    text_content: Mapped[str | None] = mapped_column(SafeText, nullable=True)
+    media_type: Mapped[str] = mapped_column(SafeString(30), nullable=False, default="TEXT")
+    direction: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    status: Mapped[str] = mapped_column(SafeString(20), nullable=False, default="PENDING")
     timestamp: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC), index=True
+        UTCDateTime, default=lambda: datetime.now(UTC), index=True
     )
-    push_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    push_name: Mapped[str | None] = mapped_column(SafeString(100, truncate=True), nullable=True)
     is_from_me: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ContactModel(Base):
     __tablename__ = "whatsapp_contacts"
 
-    jid: Mapped[str] = mapped_column(String(100), primary_key=True)
-    name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    push_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    jid: Mapped[str] = mapped_column(SafeString(100), primary_key=True)
+    name: Mapped[str | None] = mapped_column(SafeString(100, truncate=True), nullable=True)
+    push_name: Mapped[str | None] = mapped_column(SafeString(100, truncate=True), nullable=True)
     is_business: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -55,15 +56,15 @@ class ConversationModel(Base):
 
     __tablename__ = "whatsapp_conversations"
 
-    jid: Mapped[str] = mapped_column(String(100), primary_key=True)
-    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    jid: Mapped[str] = mapped_column(SafeString(100), primary_key=True)
+    display_name: Mapped[str | None] = mapped_column(SafeString(200, truncate=True), nullable=True)
     last_message_at: Mapped[datetime | None] = mapped_column(
-        DateTime, nullable=True, index=True
+        UTCDateTime, nullable=True, index=True
     )
     unread_count: Mapped[int] = mapped_column(Integer, default=0)
     is_group: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC)
+        UTCDateTime, default=lambda: datetime.now(UTC)
     )
 
 
@@ -72,14 +73,14 @@ class FinanceAccountModel(Base):
 
     __tablename__ = "finance_accounts"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    account_type: Mapped[str] = mapped_column(String(30), nullable=False, default="cash")
-    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="IDR")
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    account_type: Mapped[str] = mapped_column(SafeString(30), nullable=False, default="cash")
+    currency: Mapped[str] = mapped_column(SafeString(10), nullable=False, default="IDR")
     balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
 class FinanceCategoryModel(Base):
@@ -91,13 +92,13 @@ class FinanceCategoryModel(Base):
         Index("uq_finance_categories_owner_type_name", "owner_jid", "category_type", "name", unique=True),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    category_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    icon: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    category_type: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    icon: Mapped[str | None] = mapped_column(SafeString(10), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
 class FinanceTransactionModel(Base):
@@ -113,28 +114,28 @@ class FinanceTransactionModel(Base):
             "owner_jid",
             "idempotency_key",
             unique=True,
-            sqlite_where=text("idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    human_tx_id: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
-    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    account_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    human_tx_id: Mapped[str | None] = mapped_column(SafeString(30), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(SafeString(100), nullable=True, index=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False, index=True)
+    account_id: Mapped[str] = mapped_column(SafeString(36), nullable=False, index=True)
+    transaction_type: Mapped[str] = mapped_column(SafeString(20), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    category_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category_id: Mapped[str | None] = mapped_column(SafeString(36), nullable=True)
+    description: Mapped[str | None] = mapped_column(SafeText, nullable=True)
     transaction_date: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, default=lambda: datetime.now(UTC)
+        UTCDateTime, nullable=False, default=lambda: datetime.now(UTC)
     )
-    transfer_to_account_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    transfer_to_account_id: Mapped[str | None] = mapped_column(SafeString(36), nullable=True)
     is_reversed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    reversal_of_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reversal_of_id: Mapped[str | None] = mapped_column(SafeString(36), nullable=True)
     # Soft delete: baris tetap ada sebagai jejak audit (is_reversed=True juga di-set agar laporan mengabaikannya).
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
 class FinanceBudgetModel(Base):
@@ -149,18 +150,18 @@ class FinanceBudgetModel(Base):
         Index("ix_finance_budgets_period", "year", "month"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False, index=True)
+    category_id: Mapped[str] = mapped_column(SafeString(36), nullable=False, index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     year: Mapped[int] = mapped_column(Integer, nullable=False)
     is_recurring: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default=text("1")
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+        UTCDateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
     )
 
 
@@ -170,16 +171,16 @@ class FinanceAuditLogModel(Base):
     __tablename__ = "finance_audit_log"
     __table_args__ = (Index("ix_finance_audit_log_owner_created", "owner_jid", "created_at"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False)
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
     # transaction | account | budget | category
-    entity_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    entity_type: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    entity_id: Mapped[str | None] = mapped_column(SafeString(36), nullable=True)
     # delete | reset
-    action: Mapped[str] = mapped_column(String(20), nullable=False)
-    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    snapshot: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    action: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    summary: Mapped[str] = mapped_column(SafeText, nullable=False, default="")
+    snapshot: Mapped[str] = mapped_column(SafeText, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
 class ScheduledTaskModel(Base):
@@ -192,19 +193,58 @@ class ScheduledTaskModel(Base):
         UniqueConstraint("owner_jid", "short_id", name="uq_scheduled_tasks_owner_short_id"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_jid: Mapped[str] = mapped_column(String(100), nullable=False)
-    chat_jid: Mapped[str] = mapped_column(String(100), nullable=False)
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    chat_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
     short_id: Mapped[int] = mapped_column(Integer, nullable=False)
     # reminder | finance_report
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)
-    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    kind: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    message: Mapped[str] = mapped_column(SafeText, nullable=False, default="")
     # once | daily | weekdays | weekly | monthly
-    recurrence: Mapped[str] = mapped_column(String(20), nullable=False)
-    next_run_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    recurrence: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    next_run_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     anchor_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     run_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
+
+
+class AIChatConfigModel(Base):
+    """Pengaturan AI per chat (!ai on/off/model/reset)."""
+
+    __tablename__ = "ai_chat_config"
+
+    chat_id: Mapped[str] = mapped_column(SafeText, primary_key=True)
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    model: Mapped[str | None] = mapped_column(SafeText, nullable=True)
+    notice_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    context_reset_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
+
+
+class AIChatContextModel(Base):
+    """Riwayat pesan yang dikirim ke LLM; urutan mengikuti id."""
+
+    __tablename__ = "ai_chat_context"
+    __table_args__ = (Index("ix_ai_chat_context_chat_id", "chat_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    chat_id: Mapped[str] = mapped_column(SafeText, nullable=False)
+    role: Mapped[str] = mapped_column(SafeText, nullable=False)
+    content: Mapped[str] = mapped_column(SafeText, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
+
+
+class AIUserMemoryModel(Base):
+    """Fakta yang diminta pengguna untuk diingat, per (chat, pengguna); urutan mengikuti id."""
+
+    __tablename__ = "ai_user_memory"
+    __table_args__ = (Index("ix_ai_user_memory_scope", "chat_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    chat_id: Mapped[str] = mapped_column(SafeText, nullable=False)
+    user_id: Mapped[str] = mapped_column(SafeText, nullable=False)
+    content: Mapped[str] = mapped_column(SafeText, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))

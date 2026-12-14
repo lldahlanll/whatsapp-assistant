@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(
-        default="sqlite+aiosqlite:///./storage/session.db",
-        description="Database connection URL",
+        default="",
+        description="URL PostgreSQL: postgresql+asyncpg://user:password@host:5432/database. Wajib untuk menjalankan bot.",
     )
 
     command_prefix: str = Field(default="!", description="Bot command prefix")

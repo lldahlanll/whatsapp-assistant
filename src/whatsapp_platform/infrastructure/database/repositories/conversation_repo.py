@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from whatsapp_platform.domain.entities.conversation import Conversation
@@ -23,9 +23,9 @@ class SQLAlchemyConversationRepository(IConversationRepository):
     async def save(self, conversation: Conversation) -> None:
         """Upsert a conversation record using a single atomic SQL statement.
 
-        Using SQLite's ``INSERT ... ON CONFLICT(jid) DO UPDATE`` instead of a
+        Using ``INSERT ... ON CONFLICT(jid) DO UPDATE`` instead of a
         read-then-write approach eliminates the race condition that caused
-        ``UNIQUE constraint failed`` when two messages from the same chat
+        a unique violation when two messages from the same chat
         arrived concurrently (both reads returned None, both tried to INSERT).
         """
         jid_str = str(conversation.chat_jid)
@@ -36,7 +36,7 @@ class SQLAlchemyConversationRepository(IConversationRepository):
         )
 
         stmt = (
-            sqlite_insert(ConversationModel)
+            insert(ConversationModel)
             .values(
                 jid=jid_str,
                 display_name=None,

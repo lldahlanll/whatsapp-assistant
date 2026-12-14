@@ -15,7 +15,6 @@ from whatsapp_platform.application.use_cases.manage_session import ManageSession
 from whatsapp_platform.application.use_cases.send_message import SendMessageUseCase
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.database.base import (
-    Base,
     create_engine_and_session_factory,
 )
 from whatsapp_platform.infrastructure.database.repositories.conversation_repo import (
@@ -68,19 +67,15 @@ class MockContainer:
 
 
 @pytest_asyncio.fixture
-async def api_client():
+async def api_client(pg_url: str):
     """Async HTTP client for testing the FastAPI app with mocked container."""
-    # In-memory SQLite for tests
-    engine, session_factory = create_engine_and_session_factory("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+    engine, session_factory = create_engine_and_session_factory(pg_url)
     settings = Settings(
         app_name="whatsapp-platform-test",
         app_env="development",
         debug=True,
         session_name="test-session",
-        database_url="sqlite+aiosqlite:///:memory:",
+        database_url=pg_url,
         api_key="test-key",
     )
 
@@ -96,18 +91,15 @@ async def api_client():
 
 
 @pytest_asyncio.fixture
-async def api_client_with_key():
+async def api_client_with_key(pg_url: str):
     """Async HTTP client for testing API key authentication."""
-    engine, session_factory = create_engine_and_session_factory("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+    engine, session_factory = create_engine_and_session_factory(pg_url)
     settings = Settings(
         app_name="whatsapp-platform-test",
         app_env="development",
         debug=True,
         session_name="test-session",
-        database_url="sqlite+aiosqlite:///:memory:",
+        database_url=pg_url,
         api_key="test-secret-key",
     )
 

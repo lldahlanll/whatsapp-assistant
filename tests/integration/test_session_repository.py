@@ -6,7 +6,6 @@ import pytest_asyncio
 from whatsapp_platform.domain.entities.session import WhatsAppSession
 from whatsapp_platform.domain.value_objects.session_status import SessionStatus
 from whatsapp_platform.infrastructure.database.base import (
-    Base,
     create_engine_and_session_factory,
 )
 from whatsapp_platform.infrastructure.database.repositories.session_repo import (
@@ -15,10 +14,8 @@ from whatsapp_platform.infrastructure.database.repositories.session_repo import 
 
 
 @pytest_asyncio.fixture
-async def session_factory():
-    engine, factory = create_engine_and_session_factory("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def session_factory(pg_url: str):
+    engine, factory = create_engine_and_session_factory(pg_url)
     yield factory
     await engine.dispose()
 

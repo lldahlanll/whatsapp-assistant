@@ -1,47 +1,36 @@
 """Integritas data finance di bawah konkurensi (pesan yang diproses bersamaan).
 
-Memakai database SQLite berbasis file (bukan :memory:) agar perilaku lock/WAL sama dengan produksi.
+Memakai PostgreSQL sungguhan dengan beberapa koneksi agar perilaku kunci sama dengan produksi.
 """
 
 import asyncio
 import dataclasses
-import sqlite3
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
+from tests.pg import restore_dump, run_sql
 from whatsapp_platform.domain.entities.finance import AccountType
 from whatsapp_platform.domain.exceptions import FinanceTransactionConflictError
 from whatsapp_platform.features.finance.default_categories import ALL_DEFAULT_CATEGORIES
 from whatsapp_platform.features.finance.service import FinanceService
-from whatsapp_platform.infrastructure.database.base import Base, create_engine_and_session_factory
-from whatsapp_platform.infrastructure.database.migration_backup import snapshot_database
+from whatsapp_platform.infrastructure.database.base import create_engine_and_session_factory
+from whatsapp_platform.infrastructure.database.pg_backup import snapshot_database
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import SQLAlchemyFinanceRepository
 
 OWNER = "628111222333@s.whatsapp.net"
 
 
 @pytest.fixture
-async def env(tmp_path: Path):
-    url = f"sqlite+aiosqlite:///{tmp_path / 'app.db'}"
-    engine, factory = create_engine_and_session_factory(url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def env(pg_url: str, tmp_path: Path):
+    engine, factory = create_engine_and_session_factory(pg_url)
     repo = SQLAlchemyFinanceRepository(
-        factory, pre_destructive_snapshot=lambda reason: snapshot_database(url, tmp_path, reason)
+        factory, pre_destructive_snapshot=lambda reason: snapshot_database(pg_url, tmp_path, reason)
     )
     yield FinanceService(repo), repo, engine, tmp_path
     await engine.dispose()
-
-
-async def test_sqlite_pragmas_are_applied(env) -> None:
-    _, _, engine, _ = env
-    async with engine.connect() as conn:
-        assert (await conn.execute(text("PRAGMA journal_mode"))).scalar() == "wal"
-        assert (await conn.execute(text("PRAGMA foreign_keys"))).scalar() == 1
-        assert (await conn.execute(text("PRAGMA busy_timeout"))).scalar() >= 5000
 
 
 async def test_concurrent_first_use_does_not_duplicate_default_categories(env) -> None:
@@ -121,19 +110,17 @@ async def test_reverse_rejects_stale_amount_after_concurrent_edit(env) -> None:
     assert (await svc.get_accounts(OWNER))[0].balance == Decimal("85000")
 
 
-async def test_reset_takes_snapshot_first_and_snapshot_is_restorable(env) -> None:
+async def test_reset_takes_snapshot_first_and_snapshot_is_restorable(env, empty_pg_url: str) -> None:
     svc, _, _, tmp_path = env
     await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))
 
     await svc.reset_all_data(OWNER)
 
-    snapshots = list((tmp_path / "backups" / "snapshots").glob("app-pre-reset-*.db"))
+    snapshots = list((tmp_path / "snapshots").glob("whatsapp-pre-reset-*.dump"))
     assert len(snapshots) == 1
-    conn = sqlite3.connect(snapshots[0])
-    try:
-        assert conn.execute("SELECT COUNT(*) FROM finance_accounts WHERE owner_jid = ?", (OWNER,)).fetchone()[0] == 1
-    finally:
-        conn.close()
+    restore_dump(snapshots[0], empty_pg_url)
+    count = "SELECT count(*) FROM finance_accounts WHERE owner_jid = :o"
+    assert await run_sql(empty_pg_url, count, {"o": OWNER}) == 1
     assert await svc.get_accounts(OWNER) == []
 
 
@@ -144,7 +131,7 @@ async def test_reset_is_aborted_when_snapshot_fails(env) -> None:
     def boom(_reason: str):
         raise OSError("disk full")
 
-    second_engine, factory = _factory(str(engine.url))
+    second_engine, factory = _factory(engine.url.render_as_string(hide_password=False))
     try:
         failing = FinanceService(SQLAlchemyFinanceRepository(factory, pre_destructive_snapshot=boom))
         await failing.create_account(OWNER, "BCA", AccountType.BANK, Decimal("100000"))

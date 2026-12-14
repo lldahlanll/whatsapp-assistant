@@ -26,7 +26,6 @@ from whatsapp_platform.infrastructure.ai.context_policy import ContextPolicyMana
 from whatsapp_platform.infrastructure.ai.reminder_executor import ReminderToolExecutor
 from whatsapp_platform.infrastructure.ai.reminder_tools import wants_reminder_tools
 from whatsapp_platform.infrastructure.config.settings import Settings
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.schedule_repo import (
     SQLAlchemyScheduleRepository,
 )
@@ -109,10 +108,8 @@ def test_resolve_first_run_rejects_bad_input(kwargs):
 
 
 @pytest.fixture
-async def repo():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def repo(pg_url: str):
+    engine = create_async_engine(pg_url)
     yield SQLAlchemyScheduleRepository(async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
     await engine.dispose()
 

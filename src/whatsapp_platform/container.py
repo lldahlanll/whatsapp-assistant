@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 import structlog
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from whatsapp_platform.application.interfaces.container import IContainer
 from whatsapp_platform.application.interfaces.event_bus import IEventBus
@@ -32,8 +33,9 @@ from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.database.base import (
     create_engine_and_session_factory,
+    ensure_postgres_url,
 )
-from whatsapp_platform.infrastructure.database.migration_backup import (
+from whatsapp_platform.infrastructure.database.pg_backup import (
     backup_before_migration,
     snapshot_database,
 )
@@ -54,11 +56,15 @@ from whatsapp_platform.infrastructure.neonize.gateway import NeonizeGateway
 T = TypeVar("T")
 logger = structlog.get_logger()
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+BACKUP_ROOT = PROJECT_ROOT / "storage" / "backups"
+
 
 class Container(IContainer):
     def __init__(self, settings: Settings | None = None) -> None:
         self._services: dict[type[Any], Any] = {}
         self.settings = settings or Settings()
+        self._engine: AsyncEngine | None = None
 
     async def initialize(self) -> None:
         """Wire all dependencies and register them into the container."""
@@ -66,8 +72,9 @@ class Container(IContainer):
 
         self.register(Settings, self.settings)
 
+        ensure_postgres_url(self.settings.database_url)
         await self._run_migrations()
-        _engine, session_factory = create_engine_and_session_factory(
+        self._engine, session_factory = create_engine_and_session_factory(
             self.settings.database_url
         )
 
@@ -224,11 +231,10 @@ class Container(IContainer):
         )
         from whatsapp_platform.infrastructure.finance.tool_executor import FinanceToolExecutor
 
-        project_root = Path(__file__).resolve().parents[2]
         finance_repo = SQLAlchemyFinanceRepository(
             session_factory,
             pre_destructive_snapshot=lambda reason: snapshot_database(
-                self.settings.database_url, project_root, reason
+                self.settings.database_url, BACKUP_ROOT, reason
             ),
         )
         finance_service = FinanceService(repo=finance_repo)
@@ -334,6 +340,10 @@ class Container(IContainer):
             await self._http_client.aclose()
             logger.info("Closed container shared HTTP client")
 
+        if self._engine is not None:
+            await self._engine.dispose()
+            self._engine = None
+
 
 
 
@@ -353,25 +363,23 @@ class Container(IContainer):
         Executes `alembic upgrade head` in the project root directory.
         This ensures the database schema is always up-to-date on startup.
         """
-        project_root = Path(__file__).resolve().parents[2]
-
         # Backup DB dulu jika ada migrasi tertunda; gagal backup = jangan migrasi.
         try:
             backup_path = await asyncio.to_thread(
-                backup_before_migration, self.settings.database_url, project_root
+                backup_before_migration, self.settings.database_url, PROJECT_ROOT, BACKUP_ROOT
             )
         except Exception as exc:
             raise RuntimeError(f"Database backup before migration failed: {exc}") from exc
         if backup_path:
             logger.info("Database backed up before migration", backup=str(backup_path))
 
-        logger.info("Running Alembic migrations...", cwd=str(project_root))
+        logger.info("Running Alembic migrations...", cwd=str(PROJECT_ROOT))
         try:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "alembic",
                 "upgrade",
                 "head",
-                cwd=str(project_root),
+                cwd=str(PROJECT_ROOT),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
