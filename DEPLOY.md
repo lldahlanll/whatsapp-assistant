@@ -45,6 +45,7 @@ cd whatsapp-assistant
 ### Opsi B — rsync / SCP
 ```bash
 rsync -avz --exclude='.venv' --exclude='.env' --exclude='.env.docker*' --exclude='.env.postgres' \
+  --exclude='.env.finance-api' \
   --exclude='__pycache__' --exclude='.pytest_cache' --exclude='.ruff_cache' \
   . user@server:/opt/whatsapp-assistant/
 ```
@@ -176,6 +177,9 @@ Skrip ini menjalankan `git pull --ff-only`, menyimpan image lama sebagai `whatsa
 
 Skrip menunggu log `Alembic migrations completed`; jika gagal, 50 baris log terakhir ditampilkan.
 
+Jika `.env.finance-api` ada, [API keuangan](#9-api-keuangan-untuk-aplikasi) ikut diperbarui. Kegagalannya hanya menjadi
+peringatan.
+
 ### Rollback
 
 ```bash
@@ -215,11 +219,19 @@ BACKUP=~/nara-backups/whatsapp-20261215T190000Z.dump   # ganti dengan backup yan
 
 test -s "$BACKUP" \
   && docker compose stop app \
+  && { docker ps -q --filter name=^whatsapp-finance-api$ | xargs -r docker stop; } \
   && docker exec whatsapp-postgres psql -U postgres -c 'ALTER DATABASE whatsapp RENAME TO whatsapp_lama' \
   && docker exec whatsapp-postgres createdb -U postgres -O whatsapp_app whatsapp \
   && docker exec -i whatsapp-postgres pg_restore -U whatsapp_app -d whatsapp --no-owner --single-transaction < "$BACKUP" \
   && docker compose start app \
   && echo "PEMULIHAN BERHASIL"
+```
+
+Jika memakai [API keuangan](#9-api-keuangan-untuk-aplikasi), hak aksesnya tidak ikut di backup. Pasang lagi lalu nyalakan
+(API baru menjawab setelah belasan detik):
+
+```bash
+./scripts/setup_finance_reader.sh && docker start whatsapp-finance-api
 ```
 
 Setelah memeriksa isinya benar: `docker exec whatsapp-postgres dropdb -U postgres whatsapp_lama`.
@@ -228,7 +240,8 @@ Setelah memeriksa isinya benar: `docker exec whatsapp-postgres dropdb -U postgre
 database apa saja yang ada dengan `docker exec whatsapp-postgres psql -U postgres -l`:
 
 - `whatsapp_lama` **tidak ada**: data belum tersentuh. Perbaiki penyebabnya, lalu `docker compose start app`.
-- `whatsapp_lama` **ada**: kembalikan dengan perintah ini, lalu ulangi pemulihan jika perlu.
+- `whatsapp_lama` **ada**: kembalikan dengan perintah ini, lalu ulangi pemulihan jika perlu. API keuangan bisa langsung
+  dinyalakan lagi dengan `docker start whatsapp-finance-api`.
 
 ```bash
 docker exec whatsapp-postgres dropdb -U postgres --if-exists whatsapp \
@@ -374,11 +387,75 @@ Simpan `storage/session.db`, `storage/ai_data.db`, dan image `:sqlite` sampai ya
 
 ---
 
+## 9. API Keuangan untuk Aplikasi
+
+Opsional. Container `whatsapp-finance-api` menyajikan data keuangan untuk aplikasi HP: hanya bisa membaca, dan tetap
+jalan saat bot mati. Bot harus sudah pernah dinyalakan supaya tabelnya ada. Langkah ini butuh domain yang DNS-nya mengarah
+ke server, dan Nginx Proxy Manager di jaringan Docker `shared_network`.
+
+**1. Siapkan pengaturan**
+
+```bash
+cp .env.finance-api.example .env.finance-api && chmod 600 .env.finance-api
+openssl rand -hex 24             # password database, pengganti ISI_PASSWORD
+./scripts/finance_api_token.sh   # token aplikasi; simpan tokennya, lalu salin baris hash-nya
+nano .env.finance-api
+```
+
+`FINANCE_API_OWNER_JID` harus sama persis dengan yang tersimpan di database:
+
+```bash
+docker exec whatsapp-postgres psql -U postgres -d whatsapp -Atc 'SELECT DISTINCT owner_jid FROM finance_categories'
+```
+
+**2. Buat akun database dan nyalakan**
+
+```bash
+./scripts/setup_finance_reader.sh \
+  && docker compose --profile finance-api up -d --no-deps --no-build --wait finance-api
+```
+
+Jika gagal, `docker logs whatsapp-finance-api` menyebut pengaturan mana yang salah.
+
+**3. Sambungkan domain** di Nginx Proxy Manager → *Proxy Hosts* → *Add Proxy Host*:
+
+| Tab | Isian |
+|---|---|
+| Details | *Domain Names*: subdomain Anda. *Scheme*: `http`. *Forward Hostname*: `whatsapp-finance-api`. *Port*: `8079`. Aktifkan *Block Common Exploits*, dan **jangan** aktifkan *Cache Assets* |
+| SSL | *Request a new SSL Certificate*, lalu aktifkan *Force SSL* dan *HTTP/2 Support* |
+
+**4. Periksa** dari komputer lain. Yang pertama harus `{"status":"ok"}`, yang kedua harus ditolak dengan `unauthorized`:
+
+```bash
+curl https://SUBDOMAIN_ANDA/health
+curl https://SUBDOMAIN_ANDA/v1/summary
+```
+
+### Mengganti token
+
+Lakukan segera jika HP hilang. Token lama berhenti berlaku begitu container dibuat ulang:
+
+```bash
+./scripts/finance_api_token.sh
+nano .env.finance-api   # ganti FINANCE_API_TOKEN_SHA256
+docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
+```
+
+### Mematikan API
+
+```bash
+docker stop whatsapp-finance-api && docker rm whatsapp-finance-api
+mv .env.finance-api .env.finance-api.mati   # supaya deploy.sh tidak menyalakannya lagi
+```
+
+---
+
 ## ⚠️ Keamanan — Wajib Diperhatikan
 
-> **JANGAN PERNAH** commit file `.env`, `.env.docker`, atau `.env.postgres` ke Git.  
+> **JANGAN PERNAH** commit file `.env`, `.env.docker`, `.env.postgres`, atau `.env.finance-api` ke Git.  
 > Semuanya sudah masuk `.gitignore`.
 
+- Jangan menambahkan `ports` pada `finance-api`, dan jangan memasukkan `postgres` atau `app` ke `shared_network`
 - Port PostgreSQL sengaja tidak dibuka. Jangan menambahkan `ports` pada service `postgres`
 - Gunakan password yang kuat untuk API Keys
 - Set `API_KEY` di `.env.docker`; tanpa itu endpoint `/api/v1/*` ditolak (503)

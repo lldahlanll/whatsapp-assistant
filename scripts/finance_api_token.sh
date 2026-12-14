@@ -12,7 +12,7 @@ Token untuk aplikasi (hanya ditampilkan sekali, simpan di password manager):
 $token
 
 Ganti baris ini di .env.finance-api, lalu jalankan:
-docker compose --profile finance-api up -d --no-deps --force-recreate finance-api
+docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
 
 FINANCE_API_TOKEN_SHA256=$hash
 TEXT

@@ -8,6 +8,7 @@
 #   3. Build image baru & restart container
 #   4. Saat startup, app otomatis backup DB lalu menjalankan `alembic upgrade head`
 #   5. Tunggu sampai migrasi sukses; jika gagal, tampilkan log + cara rollback
+#   6. Perbarui API keuangan jika .env.finance-api ada (kegagalannya tidak menggagalkan deploy bot)
 #
 # Usage:
 #   ./scripts/deploy.sh             # deploy versi terbaru dari branch aktif
@@ -24,7 +25,15 @@ CONTAINER="whatsapp-platform"
 TIMEOUT="${DEPLOY_TIMEOUT:-120}"
 
 log() { printf '\033[1;34m[deploy]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[deploy]\033[0m %s\n' "$*" >&2; }
 fail() { printf '\033[1;31m[deploy]\033[0m %s\n' "$*" >&2; exit 1; }
+
+update_finance_api() {
+    [[ -f .env.finance-api ]] || return 0
+    log "Memperbarui API keuangan..."
+    docker compose --profile finance-api up -d --no-deps --no-build --wait --wait-timeout 120 finance-api \
+        || warn "API keuangan gagal diperbarui; bot tidak terpengaruh. Periksa: docker logs whatsapp-finance-api"
+}
 
 if [[ "${1:-}" == "--rollback" ]]; then
     docker image inspect "$IMAGE:previous" >/dev/null 2>&1 || fail "Image $IMAGE:previous tidak ditemukan."
@@ -34,6 +43,7 @@ if [[ "${1:-}" == "--rollback" ]]; then
     log "Rollback ke image sebelumnya..."
     docker tag "$IMAGE:previous" "$IMAGE:latest"
     docker compose up -d --no-build "$SERVICE"
+    update_finance_api
     log "Rollback selesai. Jika skema DB sudah terlanjur berubah, restore backup dari storage/backups/ (lihat DEPLOY.md)."
     exit 0
 fi
@@ -67,6 +77,7 @@ for ((i = 0; i < TIMEOUT; i += 3)); do
     LOGS="$(docker logs --since "$STARTED_AT" "$CONTAINER" 2>&1 || true)"
     if grep -q "Alembic migrations completed" <<<"$LOGS"; then
         grep -q "Database backed up before migration" <<<"$LOGS" && log "Backup DB dibuat sebelum migrasi (storage/backups/)."
+        update_finance_api
         log "✅ Deploy $PREV_COMMIT → $NEW_COMMIT berhasil."
         exit 0
     fi

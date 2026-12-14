@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **API keuangan hanya-baca** untuk aplikasi HP (`whatsapp-finance-api`): container terpisah dengan akun database yang
+  hanya bisa membaca tabel finance dan token sendiri. Opsional; langkahnya di DEPLOY.md bagian 9.
+
 ### Changed
 - **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib
   `postgresql+asyncpg://...`, `AI_DATABASE_PATH` dihapus, dan data AI kini satu database dengan data lain.

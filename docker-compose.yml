@@ -69,6 +69,37 @@ services:
     networks:
       - wa_net
 
+  # API hanya-baca untuk aplikasi Flutter. Hanya aktif dengan `--profile finance-api`; langkahnya di DEPLOY.md.
+  finance-api:
+    image: whatsapp-platform:latest
+    pull_policy: never
+    container_name: whatsapp-finance-api
+    profiles: ["finance-api"]
+    command: ["python", "-m", "whatsapp_platform.finance_api"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # Bukan .env.docker: container ini tidak boleh memegang API key AI atau akun database bot.
+    env_file:
+      - .env.finance-api
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8079/health', timeout=8)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+    # Sengaja tanpa `ports`: hanya reverse proxy di shared_network yang bisa menjangkaunya.
+    networks:
+      - wa_net
+      - shared_network
+
 volumes:
   app_storage:
   postgres_data:
@@ -77,3 +108,6 @@ volumes:
 networks:
   wa_net:
     driver: bridge
+  # Jaringan milik reverse proxy (Nginx Proxy Manager). Hanya dibutuhkan finance-api.
+  shared_network:
+    external: true

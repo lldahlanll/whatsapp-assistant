@@ -88,6 +88,31 @@ curl -H "X-API-Key: your-secret-key" http://localhost:8077/api/v1/session
 
 ---
 
+### 📱 API Keuangan (opsional)
+
+Container terpisah untuk aplikasi HP, dengan file sendiri: `.env.finance-api`. Pemasangannya ada di
+[DEPLOY.md](../DEPLOY.md#9-api-keuangan-untuk-aplikasi).
+
+| Variable | Deskripsi |
+|---|---|
+| `FINANCE_API_DATABASE_URL` | Harus memakai akun `finance_reader` yang dibuat `scripts/setup_finance_reader.sh` |
+| `FINANCE_API_TOKEN_SHA256` | Hash token aplikasi dari `scripts/finance_api_token.sh` |
+| `FINANCE_API_OWNER_JID` | Pemilik data, misalnya `6281234567890@s.whatsapp.net` |
+| `APP_TIMEZONE` | Harus sama dengan bot (default `Asia/Jakarta`) |
+
+Semua endpoint hanya `GET` dan butuh `Authorization: Bearer <token>`, kecuali `/health`:
+
+| Endpoint | Isi |
+|---|---|
+| `/v1/summary?month=2026-12` | Saldo, cashflow, tren 6 bulan, kategori, budget, dan 10 transaksi terakhir |
+| `/v1/transactions` | Daftar transaksi. Filter: `month`, `account_id`, `category_id`, `type`, `q`, `limit`, `cursor` |
+| `/v1/filters` | Pilihan rekening dan kategori |
+| `/health` | Status database |
+
+Bentuk jawabannya ada di [dokumen desain](superpowers/specs/2026-12-14-finance-api-design.md#5-isi-api).
+
+---
+
 ### 🤖 AI Multi-Provider
 
 Platform mendukung 4 provider AI dengan automatic failover. Cukup isi **minimal 1 provider** untuk mengaktifkan fitur AI.
