@@ -29,7 +29,7 @@ from whatsapp_platform.domain.repositories.conversation_repository import (
 )
 from whatsapp_platform.domain.repositories.message_repository import IMessageRepository
 from whatsapp_platform.domain.repositories.session_repository import ISessionRepository
-from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.database.base import (
     create_engine_and_session_factory,
@@ -133,8 +133,7 @@ class Container(IContainer):
             timeout=httpx.Timeout(self.settings.ai_http_timeout_seconds)
         )
 
-        ai_sqlite_store = AISQLiteStore(db_path=self.settings.ai_database_path)
-        await ai_sqlite_store.initialize()
+        ai_store = AIStore(session_factory)
 
         providers_map: dict[str, tuple[ILLMProvider, KeyPool]] = {}
 
@@ -218,7 +217,7 @@ class Container(IContainer):
             strategy=strategy,
             default_models=default_models,
             intent_models=intent_models,
-            db_store=ai_sqlite_store,
+            db_store=ai_store,
             max_context_messages=self.settings.ai_context_window_messages,
         )
         await ai_service.initialize()
@@ -252,7 +251,7 @@ class Container(IContainer):
         from whatsapp_platform.infrastructure.ai.memory_executor import MemoryToolExecutor
 
         memory_store = UserMemoryStore(
-            db_store=ai_sqlite_store,
+            db_store=ai_store,
             limits=MemoryLimits(
                 max_entries=self.settings.ai_memory_max_entries,
                 max_total_chars=self.settings.ai_memory_max_chars,
@@ -310,7 +309,7 @@ class Container(IContainer):
         )
 
         ai_config_store = AIChatConfigStore(
-            db_store=ai_sqlite_store, default_enabled=self.settings.ai_default_enabled
+            db_store=ai_store, default_enabled=self.settings.ai_default_enabled
         )
         await ai_config_store.initialize()
 
@@ -320,7 +319,7 @@ class Container(IContainer):
             per_user_max_requests=self.settings.ai_rate_limit_per_user_max_requests,
         )
 
-        self.register(AISQLiteStore, ai_sqlite_store)
+        self.register(AIStore, ai_store)
         self.register(GroqWhisperTranscriber, transcriber)
         self.register(AIService, ai_service)
         self.register(AIReplyUseCase, ai_reply_uc)
@@ -331,11 +330,7 @@ class Container(IContainer):
         self.register(FeatureRegistry, feature_registry)
 
     async def teardown(self) -> None:
-        """Cleanup resources allocated by container (HTTP client, SQLite)."""
-        if AISQLiteStore in self._services:
-            ai_sqlite_store: AISQLiteStore = self.resolve(AISQLiteStore)
-            await ai_sqlite_store.close()
-
+        """Cleanup resources allocated by container (HTTP client, database)."""
         if hasattr(self, "_http_client") and self._http_client:
             await self._http_client.aclose()
             logger.info("Closed container shared HTTP client")

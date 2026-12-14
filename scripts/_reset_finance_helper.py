@@ -51,7 +51,7 @@ def main(argv: list[str]) -> int:
     dry_run = len(argv) > 1 and argv[1] == "true"
     try:
         counts = asyncio.run(reset(Settings().database_url, owner, dry_run, Path("storage/backups")))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print(f"❌ Reset dibatalkan, tidak ada data yang dihapus: {exc}", file=sys.stderr)
         return 1
     print("📊 Data yang akan dihapus:" if dry_run else "🗑️  Data yang dihapus:")

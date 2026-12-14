@@ -2,7 +2,7 @@
 
 Holds opt-in/opt-off state, per-chat model override, and whether the one-time
 privacy notice has been sent. Uses an in-memory read-through cache backed by
-AISQLiteStore for persistent storage across application restarts.
+AIStore for persistent storage across application restarts.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+    from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 
 
 @dataclass
@@ -29,14 +29,14 @@ class AIChatConfig:
 
 
 class AIChatConfigStore:
-    """Thread-safe store for per-chat AI configuration with SQLite persistence.
+    """Thread-safe store for per-chat AI configuration with database persistence.
 
     Lookups (get) are served from in-memory cache for sub-millisecond performance.
     Updates (set_enabled, set_model, mark_notice_sent) write to memory and persist
-    to SQLite asynchronously.
+    to database asynchronously.
     """
 
-    def __init__(self, db_store: AISQLiteStore | None = None, default_enabled: bool = False) -> None:
+    def __init__(self, db_store: AIStore | None = None, default_enabled: bool = False) -> None:
         self._configs: dict[str, AIChatConfig] = {}
         self._db_store = db_store
         self._default_enabled = default_enabled
@@ -46,7 +46,7 @@ class AIChatConfigStore:
         return AIChatConfig(enabled=self._default_enabled)
 
     async def initialize(self) -> None:
-        """Preload all configs from SQLite database into memory cache."""
+        """Preload all configs from the database into memory cache."""
         if self._db_store:
             loaded = await self._db_store.load_all_configs()
             async with self._lock:

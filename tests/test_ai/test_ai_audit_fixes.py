@@ -8,7 +8,6 @@
 """
 
 import logging
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -29,7 +28,7 @@ from whatsapp_platform.features.commands.context import CommandContext
 from whatsapp_platform.features.commands.handlers.ai_config import AIChatCommandHandler
 from whatsapp_platform.infrastructure.ai.interfaces import AIResponse, ProviderMessage
 from whatsapp_platform.infrastructure.ai.providers.gemini import GeminiProvider
-from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.logging.setup import setup_logging
 from whatsapp_platform.shared.utils.timezone import now_local
@@ -186,9 +185,8 @@ async def test_history_before_reset_is_not_sent() -> None:
     assert any("pesan baru" in c for c in contents)
 
 
-async def test_reset_marker_survives_restart() -> None:
-    db = AISQLiteStore(":memory:")
-    await db.initialize()
+async def test_reset_marker_survives_restart(async_db_session_factory) -> None:
+    db = AIStore(async_db_session_factory)
     store = AIChatConfigStore(db_store=db)
     reset_at = await store.mark_context_reset("c@s.whatsapp.net")
 
@@ -196,25 +194,6 @@ async def test_reset_marker_survives_restart() -> None:
     await reloaded.initialize()
 
     assert (await reloaded.get("c@s.whatsapp.net")).context_reset_at == reset_at
-    await db.close()
-
-
-async def test_sqlite_store_migrates_old_chat_config_table(tmp_path) -> None:
-    db_path = tmp_path / "ai_data.db"
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            "CREATE TABLE chat_config (chat_id TEXT PRIMARY KEY, ai_enabled BOOLEAN NOT NULL DEFAULT 0, "
-            "model TEXT NULL, notice_sent BOOLEAN NOT NULL DEFAULT 0, updated_at TIMESTAMP)"
-        )
-        conn.execute("INSERT INTO chat_config (chat_id, ai_enabled) VALUES ('old@s.whatsapp.net', 1)")
-
-    db = AISQLiteStore(str(db_path))
-    await db.initialize()
-    configs = await db.load_all_configs()
-    await db.close()
-
-    assert configs["old@s.whatsapp.net"].enabled is True
-    assert configs["old@s.whatsapp.net"].context_reset_at is None
 
 
 # ── 4. Group mentions ───────────────────────────────────────────────────────

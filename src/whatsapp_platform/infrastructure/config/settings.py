@@ -167,9 +167,6 @@ class Settings(BaseSettings):
         default=5 * 1024 * 1024,
         description="Ukuran maksimum gambar (byte) yang diunduh dan dikirim ke model vision",
     )
-    ai_database_path: str = Field(
-        default="./storage/ai_data.db", description="Path to AI persistence SQLite database"
-    )
     ai_memory_enabled: bool = Field(
         default=True,
         description="Memori persisten per pengguna: fakta yang diminta diingat disuntikkan ke system prompt",
