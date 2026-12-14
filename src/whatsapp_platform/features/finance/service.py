@@ -27,6 +27,7 @@ from whatsapp_platform.domain.entities.finance import (
 )
 from whatsapp_platform.domain.exceptions import (
     FinanceBalanceConflictError,
+    FinanceTransactionChangedError,
     FinanceTransactionConflictError,
 )
 from whatsapp_platform.features.finance.default_categories import (
@@ -73,6 +74,10 @@ class TransactionAlreadyReversedError(FinanceServiceError):
     pass
 
 
+class TransactionChangedError(FinanceServiceError):
+    pass
+
+
 class CategoryNotFoundError(FinanceServiceError):
     pass
 
@@ -100,13 +105,14 @@ class ReversalTransactionError(FinanceServiceError):
 
 
 
-# Saldo disimpan sebagai REAL di SQLite (presisi ~15 digit). Batasi nominal & pembulatan agar tetap eksak.
+# Kolom uang NUMERIC(18,2): nominal dibulatkan 2 desimal dan dibatasi agar saldo tidak melebihi kolom.
 MAX_AMOUNT = Decimal("1000000000000")  # 1 triliun
 _CENTS = Decimal("0.01")
 
 # Kategori buatan user: batas jumlah per user dan panjang nama.
 MAX_CUSTOM_CATEGORIES = 50
 CATEGORY_NAME_MAX_LEN = 40
+ACCOUNT_NAME_MAX_LEN = 100  # batas kolom finance_accounts.name
 DEFAULT_CUSTOM_CATEGORY_ICON = "🏷️"
 
 
@@ -154,6 +160,10 @@ def _translate_conflicts() -> Iterator[None]:
         raise InsufficientBalanceError(
             "Saldo rekening tidak mencukupi (saldo berubah saat diproses). Cek saldo lalu coba lagi."
         ) from exc
+    except FinanceTransactionChangedError as exc:
+        raise TransactionChangedError(
+            "Transaksi ini baru saja berubah, jadi koreksi ini tidak disimpan. Cek riwayat lalu coba lagi."
+        ) from exc
     except FinanceTransactionConflictError as exc:
         raise TransactionAlreadyReversedError("Transaksi sudah pernah di-reverse.") from exc
 
@@ -197,6 +207,8 @@ class FinanceService:
         initial_balance: Decimal = Decimal("0"),
         currency: str = "IDR",
     ) -> FinanceAccount:
+        if len(name) > ACCOUNT_NAME_MAX_LEN:
+            raise FinanceServiceError(f"Nama rekening maksimal {ACCOUNT_NAME_MAX_LEN} karakter.")
         account = FinanceAccount(
             id=str(uuid.uuid4()),
             owner_jid=owner_jid,
@@ -882,6 +894,7 @@ class FinanceService:
             saved = await self._repo.update_transaction_atomic(
                 transaction=updated_tx,
                 balance_deltas=balance_deltas,
+                original=orig_tx,
             )
         logger.info(
             "Transaction updated atomically",

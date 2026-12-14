@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from whatsapp_platform.domain.entities.finance import AccountType
 from whatsapp_platform.features.finance.formatter import format_audit_log
 from whatsapp_platform.features.finance.service import FinanceService
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
 )
@@ -18,10 +17,8 @@ OTHER = "628222@s.whatsapp.net"
 
 
 @pytest.fixture
-async def svc():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def svc(pg_url: str):
+    engine = create_async_engine(pg_url)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     yield FinanceService(SQLAlchemyFinanceRepository(factory))
     await engine.dispose()

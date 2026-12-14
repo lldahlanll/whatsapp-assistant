@@ -26,8 +26,12 @@ Terima kasih telah tertarik untuk berkontribusi pada proyek **WhatsApp Platform*
    - `docs(scope): ...`
 
 3. **Pre-PR Verification**
-   Sebelum push, jalankan verifikasi lokal:
+   Sebelum push, jalankan verifikasi lokal. Test database membutuhkan Docker, karena memakai PostgreSQL sungguhan:
    ```bash
+   docker compose -f docker-compose.test.yml up -d --wait
+   export TEST_DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:55432/postgres
+   export PG_CLIENT_PREFIX="docker exec -i whatsapp-test-db"   # pg_dump versi 17 dari container
+
    uv run ruff check .
    uv run mypy src
    uv run pytest

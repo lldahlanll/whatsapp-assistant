@@ -10,7 +10,6 @@ from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.domain.value_objects.message_content import TextContent
 from whatsapp_platform.domain.value_objects.message_status import MessageStatus
 from whatsapp_platform.infrastructure.database.base import (
-    Base,
     create_engine_and_session_factory,
 )
 from whatsapp_platform.infrastructure.database.repositories.message_repo import (
@@ -19,10 +18,8 @@ from whatsapp_platform.infrastructure.database.repositories.message_repo import 
 
 
 @pytest_asyncio.fixture
-async def session_factory():
-    engine, factory = create_engine_and_session_factory("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def session_factory(pg_url: str):
+    engine, factory = create_engine_and_session_factory(pg_url)
     yield factory
     await engine.dispose()
 

@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 import structlog
+from sqlalchemy.exc import SQLAlchemyError
 
 from whatsapp_platform.features.finance.formatter import format_budget_alert
 from whatsapp_platform.features.finance.service import (
@@ -354,6 +355,17 @@ class FinanceToolExecutor:
                 "status": "error",
                 "error_code": "BUDGET_NOT_FOUND",
                 "message": str(exc),
+            }, ensure_ascii=False)
+        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+            # Galat database bisa memuat SQL dan nominal; jangan diteruskan ke LLM/chat.
+            logger.error("Finance tool database error", tool=tool_name, error_type=type(exc).__name__, exc_info=True)
+            return json.dumps({
+                "status": "error",
+                "error_code": "SYSTEM_ERROR",
+                "message": (
+                    "Database sedang gangguan dan hasil permintaan ini belum pasti. Jangan ulangi sekarang; "
+                    "minta pengguna mengecek riwayat dulu sebelum mencoba lagi."
+                ),
             }, ensure_ascii=False)
         except Exception as exc:
             logger.error("Finance tool execution error", tool=tool_name, error=str(exc))

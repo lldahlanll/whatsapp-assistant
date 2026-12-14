@@ -11,18 +11,14 @@ from whatsapp_platform.domain.entities.finance import (
     FinanceTransaction,
     TransactionType,
 )
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
 )
 
 
 @pytest.fixture
-async def async_session_factory():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+async def async_session_factory(pg_url: str):
+    engine = create_async_engine(pg_url)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     yield factory
     await engine.dispose()

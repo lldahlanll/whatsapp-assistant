@@ -43,9 +43,16 @@ cp .env.example .env
 
 | Variable | Default | Deskripsi |
 |---|---|---|
-| `DATABASE_URL` | `sqlite+aiosqlite:///./storage/session.db` | Connection string database utama (SQLAlchemy format) |
+| `DATABASE_URL` | _(wajib diisi)_ | `postgresql+asyncpg://user:password@host:5432/database`. Selain PostgreSQL ditolak saat startup |
 
-Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Alembic.
+Skema dibuat dan di-migrasi otomatis saat startup dengan Alembic. Databasenya sendiri harus sudah ada; Docker Compose membuatnya dari `.env.postgres`:
+
+| Variable di `.env.postgres` | Deskripsi |
+|---|---|
+| `POSTGRES_PASSWORD` | Password akun admin `postgres`, hanya untuk perawatan |
+| `APP_DB_PASSWORD` | Password akun `whatsapp_app` yang dipakai bot; sama dengan yang di `DATABASE_URL` |
+
+Sesi login WhatsApp tetap file SQLite milik Neonize di `storage/`.
 
 ---
 
@@ -59,7 +66,7 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 | `API_DOCS_ENABLED` | `false` | Buka `/docs`, `/redoc`, `/openapi.json` |
 | `API_CORS_ORIGINS` | _(kosong)_ | Origin browser yang diizinkan (comma-separated). Kosong = CORS mati |
 | `API_BIND` | `127.0.0.1` | Hanya docker-compose: alamat host untuk publish port API |
-| `API_PORT` | `8077` | Port API server |
+| `API_PORT` | `8000` | Port API server (`.env.example` dan docker-compose memakai `8077`) |
 | `API_KEY` | _(kosong)_ | Secret key untuk autentikasi `X-API-Key`. Kosong = semua endpoint `/api/v1/*` ditolak (503); `/health` tetap terbuka |
 
 **Endpoints yang tersedia** (jika `API_ENABLED=true`):
@@ -68,13 +75,15 @@ Database SQLite akan otomatis dibuat dan di-migrasi saat startup menggunakan Ale
 |---|---|---|
 | `GET` | `/health` | Liveness: proses API hidup |
 | `GET` | `/health/ready` | Readiness: 200 hanya jika terhubung ke WhatsApp, selain itu 503 |
-| `GET` | `/docs` | Swagger/OpenAPI documentation |
-| `POST` | `/api/messages/send` | Kirim pesan teks |
-| `GET` | `/api/session/status` | Status sesi WhatsApp |
+| `GET` | `/docs` | Swagger/OpenAPI documentation (hanya jika `API_DOCS_ENABLED=true`) |
+| `POST` | `/api/v1/messages/send` | Kirim pesan teks |
+| `GET` | `/api/v1/messages/{jid}/history` | Riwayat pesan sebuah chat |
+| `GET` | `/api/v1/session` | Status sesi WhatsApp |
+| `POST` | `/api/v1/session/disconnect` | Putuskan sesi WhatsApp |
 
 **Contoh request dengan API key:**
 ```bash
-curl -H "X-API-Key: your-secret-key" http://localhost:8077/api/session/status
+curl -H "X-API-Key: your-secret-key" http://localhost:8077/api/v1/session
 ```
 
 ---
@@ -167,6 +176,7 @@ APP_ENV="development"
 DEBUG=true
 SESSION_NAME="dev_session"
 PAIRING_METHOD="qr"
+DATABASE_URL="postgresql+asyncpg://postgres:dev@127.0.0.1:5432/whatsapp"
 GEMINI_API_KEYS="your-gemini-key"
 ```
 
@@ -183,7 +193,7 @@ SESSION_NAME="prod_session"
 PAIRING_METHOD="qr"
 
 # Database
-DATABASE_URL="sqlite+aiosqlite:///./storage/session.db"
+DATABASE_URL="postgresql+asyncpg://whatsapp_app:your-db-password@postgres:5432/whatsapp"
 
 # REST API
 API_ENABLED=true
@@ -210,7 +220,7 @@ COMMAND_PREFIX="!"
 
 ## ⚠️ Tips Keamanan
 
-1. **Jangan pernah** commit file `.env` atau `.env.docker` ke Git
+1. **Jangan pernah** commit file `.env`, `.env.docker`, atau `.env.postgres` ke Git
 2. Gunakan **password yang kuat** untuk API keys
 3. Set `API_KEY` untuk proteksi REST API
 4. Rotate API keys secara berkala

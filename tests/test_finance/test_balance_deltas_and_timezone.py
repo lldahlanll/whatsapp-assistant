@@ -17,7 +17,6 @@ from whatsapp_platform.features.finance.service import (
     InsufficientBalanceError,
     TransactionAlreadyReversedError,
 )
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
 )
@@ -31,10 +30,8 @@ OWNER = "user1@s.whatsapp.net"
 
 
 @pytest.fixture
-async def repo():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def repo(pg_url: str):
+    engine = create_async_engine(pg_url)
     yield SQLAlchemyFinanceRepository(async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
     await engine.dispose()
 

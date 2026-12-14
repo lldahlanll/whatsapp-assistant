@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 if TYPE_CHECKING:
-    from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+    from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 
 logger = structlog.get_logger()
 
@@ -55,11 +55,11 @@ def _normalize(text: str) -> str:
 
 
 class UserMemoryStore:
-    """Cache memori di RAM dengan persistensi SQLite (pola sama dengan AIChatConfigStore)."""
+    """Cache memori di RAM dengan persistensi database (pola sama dengan AIChatConfigStore)."""
 
     def __init__(
         self,
-        db_store: AISQLiteStore | None = None,
+        db_store: AIStore | None = None,
         limits: MemoryLimits | None = None,
     ) -> None:
         self._db_store = db_store
@@ -151,7 +151,7 @@ class UserMemoryStore:
         )
 
     async def _persist(self, chat_id: str, user_id: str, entries: list[str]) -> None:
-        """Dipanggil di bawah lock; update cache lalu tulis ke SQLite."""
+        """Dipanggil di bawah lock; update cache lalu tulis ke database."""
         if entries:
             self._memories[(chat_id, user_id)] = entries
         else:

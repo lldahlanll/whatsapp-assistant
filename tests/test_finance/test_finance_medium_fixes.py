@@ -24,7 +24,6 @@ from whatsapp_platform.features.finance.service import (
     FinanceService,
     ReversalTransactionError,
 )
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
 )
@@ -35,10 +34,8 @@ OWNER = JID.parse("628123456789@s.whatsapp.net")
 
 
 @pytest.fixture
-async def svc():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def svc(pg_url: str):
+    engine = create_async_engine(pg_url)
     repo = SQLAlchemyFinanceRepository(async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
     yield FinanceService(repo)
     await engine.dispose()

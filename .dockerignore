@@ -27,7 +27,8 @@ logs/
 
 # Secrets — never send to Docker build context
 .env
-.env.local
+.env.*
+!.env.example
 *.secret
 
 # IDE & OS

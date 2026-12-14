@@ -29,6 +29,7 @@ ADR (Architectural Decision Record) adalah dokumen pendek yang merekam **satu ke
 | [ADR-006](./adr/ADR-006_event_bus.md) | In-Memory Event Bus untuk Internal Events | Accepted | 2026-08-03 |
 | [ADR-007](./adr/ADR-007_sqlalchemy_2.md) | SQLAlchemy 2.x sebagai ORM | Accepted | 2026-08-03 |
 | [ADR-008](./adr/ADR-008_uv_package_manager.md) | uv sebagai Package Manager | Accepted | 2026-08-03 |
+| [ADR-009](./adr/ADR-009_postgresql.md) | PostgreSQL sebagai Satu-satunya Database Bot | Accepted | 2026-12-14 |
 
 ---
 

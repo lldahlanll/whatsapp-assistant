@@ -17,7 +17,6 @@ set -euo pipefail
 
 # ── Konfigurasi ───────────────────────────────────────────────────────────────
 CONTAINER_NAME="${CONTAINER_NAME:-whatsapp-platform}"
-DB_PATH="${DB_PATH:-/app/storage/session.db}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER_LOCAL="$SCRIPT_DIR/_reset_finance_helper.py"
 HELPER_REMOTE="/app/_reset_finance_helper.py"
@@ -87,5 +86,5 @@ fi
 
 # ── Copy helper script ke container lalu jalankan ────────────────────────────
 docker cp "$HELPER_LOCAL" "$CONTAINER_NAME:$HELPER_REMOTE"
-docker exec "$CONTAINER_NAME" python3 "$HELPER_REMOTE" "$DB_PATH" "$TARGET_JID" "$DRY_RUN"
-docker exec "$CONTAINER_NAME" rm -f "$HELPER_REMOTE"
+trap 'docker exec "$CONTAINER_NAME" rm -f "$HELPER_REMOTE" || true' EXIT
+docker exec "$CONTAINER_NAME" python3 "$HELPER_REMOTE" "$TARGET_JID" "$DRY_RUN"

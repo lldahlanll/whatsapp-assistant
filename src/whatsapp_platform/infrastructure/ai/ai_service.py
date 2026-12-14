@@ -35,7 +35,7 @@ from whatsapp_platform.infrastructure.ai.provider_strategy import IProviderStrat
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 if TYPE_CHECKING:
-    from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+    from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 
 logger = structlog.get_logger()
 
@@ -86,7 +86,7 @@ class AIService:
         strategy: IProviderStrategy,
         default_models: dict[str, str] | None = None,
         intent_models: dict[str, dict[str, str]] | None = None,
-        db_store: AISQLiteStore | None = None,
+        db_store: AIStore | None = None,
         max_context_messages: int = 20,
     ) -> None:
         """
@@ -95,7 +95,7 @@ class AIService:
             strategy:  Provider ordering strategy (e.g. FixedPriorityStrategy)
             default_models: {provider_name: default_model_name}
             intent_models: {provider_name: {intent: model_name}} — per-intent model routing
-            db_store:  Optional SQLite store for persisting context history
+            db_store:  Optional database store for persisting context history
             max_context_messages: Max messages per chat kept in context before trimming
         """
         self._providers = providers
@@ -113,7 +113,7 @@ class AIService:
         self._context_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
-        """Preload LLM context cache from SQLite into memory on startup."""
+        """Preload LLM context cache from the database into memory on startup."""
         if self._db_store:
             loaded = await self._db_store.load_all_context()
             async with self._context_lock:
@@ -130,7 +130,7 @@ class AIService:
     async def append_to_context(
         self, chat_jid: str, role: str, content: str
     ) -> None:
-        """Append a message to the context cache and persist to SQLite with trimming."""
+        """Append a message to the context cache and persist to database with trimming."""
         msg = ProviderMessage(role=role, content=content)  # type: ignore[arg-type]
         async with self._context_lock:
             if chat_jid not in self._context_cache:
@@ -160,7 +160,7 @@ class AIService:
     async def clear_context(self, chat_jid: str) -> None:
         """Clear the LLM context window for a chat (!ai reset).
 
-        This clears the context used for LLM prompting in memory and SQLite.
+        This clears the context used for LLM prompting in memory and database.
         It does NOT delete any messages from the WhatsApp message database.
         """
         async with self._context_lock:

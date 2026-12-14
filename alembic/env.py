@@ -1,14 +1,16 @@
 """Alembic async-compatible environment configuration.
 
 Reads database URL from Settings (environment variables), not alembic.ini.
-Supports SQLAlchemy 2.0 async engine (required for aiosqlite).
+Supports SQLAlchemy 2.0 async engine (asyncpg).
 """
 
 import asyncio
 import sys
 from logging.config import fileConfig
 from pathlib import Path
+from typing import Any
 
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
@@ -25,7 +27,8 @@ sys.path.insert(0, str(_ROOT / "src"))
 # Import all models so Alembic can detect them for autogenerate
 import whatsapp_platform.infrastructure.database.models  # noqa: E402, F401
 from whatsapp_platform.infrastructure.config.settings import Settings  # noqa: E402
-from whatsapp_platform.infrastructure.database.base import Base  # noqa: E402
+from whatsapp_platform.infrastructure.database.base import Base, ensure_postgres_url  # noqa: E402
+from whatsapp_platform.infrastructure.database.types import SafeString, SafeText, UTCDateTime  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Alembic Config object
@@ -46,6 +49,18 @@ def get_database_url() -> str:
     return settings.database_url
 
 
+def _render_item(kind: str, obj: Any, _autogen_context: Any) -> str | bool:
+    """Tulis tipe kolom aplikasi sebagai tipe SQLAlchemy biasa, agar migrasi tidak bergantung pada kode aplikasi."""
+    if kind == "type":
+        if isinstance(obj, UTCDateTime):
+            return "sa.DateTime(timezone=True)"
+        if isinstance(obj, SafeString):
+            return f"sa.String(length={obj.length})"
+        if isinstance(obj, SafeText):
+            return "sa.Text()"
+    return False
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode (no live DB connection needed).
 
@@ -55,10 +70,20 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        render_item=_render_item,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,  # Required for SQLite ALTER TABLE support
     )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+def _run_migrations(connection: Connection) -> None:
+    context.configure(
+        connection=connection, target_metadata=target_metadata, compare_type=True, render_item=_render_item
+    )
+    # Tanpa begin_transaction, PostgreSQL membatalkan semua DDL saat koneksi ditutup,
+    # sementara Alembic tetap melaporkan migrasi berhasil.
     with context.begin_transaction():
         context.run_migrations()
 
@@ -66,18 +91,12 @@ def run_migrations_offline() -> None:
 async def run_migrations_online() -> None:
     """Run migrations in 'online' mode (with live DB connection)."""
     url = get_database_url()
-    connectable = create_async_engine(url, echo=False, future=True)
+    ensure_postgres_url(url)
+    connectable = create_async_engine(url, echo=False)
 
     async with connectable.connect() as connection:
-        await connection.run_sync(
-            lambda sync_conn: context.configure(
-                connection=sync_conn,
-                target_metadata=target_metadata,
-                render_as_batch=True,  # Required for SQLite ALTER TABLE support
-                compare_type=True,
-            )
-        )
-        await connection.run_sync(lambda _: context.run_migrations())
+        await connection.run_sync(_run_migrations)
+        await connection.commit()
 
     await connectable.dispose()
 

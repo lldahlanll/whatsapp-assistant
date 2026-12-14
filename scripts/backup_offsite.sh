@@ -4,9 +4,9 @@
 # lalu (opsional tapi disarankan) ke luar server lewat rclone.
 #
 # Alur:
-#   1. Di dalam container: salinan konsisten tiap DB + integrity_check, disimpan di
-#      storage/backups/daily/ (rotasi KEEP_IN_CONTAINER per DB).
-#   2. Salin hasilnya ke BACKUP_DIR di host, kompres .gz, hapus yang lebih tua dari HOST_KEEP_DAYS.
+#   1. Di dalam container: pg_dump (format custom, sudah terkompresi) + pemeriksaan arsip,
+#      disimpan di storage/backups/daily/ (rotasi KEEP_IN_CONTAINER).
+#   2. Salin hasilnya ke BACKUP_DIR di host, hapus yang lebih tua dari HOST_KEEP_DAYS.
 #   3. Jika RCLONE_REMOTE diisi: upload ke remote (Google Drive, S3, dll).
 #
 # Usage:
@@ -14,7 +14,7 @@
 #
 # Konfigurasi (env, atau file .env.backup di root repo):
 #   BACKUP_DIR         Folder di host           (default: $HOME/nara-backups)
-#   KEEP_IN_CONTAINER  Backup per DB di volume  (default: 7)
+#   KEEP_IN_CONTAINER  Jumlah backup di volume  (default: 7)
 #   HOST_KEEP_DAYS     Umur maks file di host   (default: 30)
 #   RCLONE_REMOTE      Tujuan rclone, mis. gdrive-crypt:nara-backups (kosong = tidak upload)
 #   REMOTE_KEEP_DAYS   Umur maks file di remote (default: 0 = tidak pernah dihapus)
@@ -59,15 +59,21 @@ count=0
 while IFS= read -r path; do
     [[ -n "$path" ]] || continue
     name="$(basename "$path")"
+    # Hanya dua jenis ini yang ikut upload dan rotasi di bawah; jenis lain jangan sampai terlewat diam-diam.
+    [[ "$name" == *.dump || "$name" == *.db ]] || fail "Jenis file backup tidak dikenal: $name"
     docker cp "$CONTAINER:$path" "$BACKUP_DIR/$name" >/dev/null || fail "Gagal menyalin $path dari container."
-    gzip -f "$BACKUP_DIR/$name"
-    chmod 600 "$BACKUP_DIR/$name.gz"
-    log "Tersimpan: $BACKUP_DIR/$name.gz"
+    if [[ "$name" == *.db ]]; then  # image versi SQLite (lihat 'Kembali ke SQLite' di DEPLOY.md)
+        gzip -f "$BACKUP_DIR/$name"
+        name="$name.gz"
+    fi
+    chmod 600 "$BACKUP_DIR/$name"
+    log "Tersimpan: $BACKUP_DIR/$name"
     count=$((count + 1))
 done <<< "$output"
 [[ $count -gt 0 ]] || fail "Container tidak melaporkan file backup apa pun."
 
-find "$BACKUP_DIR" -maxdepth 1 -name '*.db.gz' -mtime +"$HOST_KEEP_DAYS" -print -delete \
+# *.db.gz = backup dari masa SQLite; ikut aturan umur yang sama.
+find "$BACKUP_DIR" -maxdepth 1 \( -name '*.dump' -o -name '*.db.gz' \) -mtime +"$HOST_KEEP_DAYS" -print -delete \
     | sed 's/^/[backup] Dihapus (lebih dari '"$HOST_KEEP_DAYS"' hari): /'
 
 if [[ -z "$RCLONE_REMOTE" ]]; then
@@ -79,9 +85,9 @@ fi
 [[ "$RCLONE_REMOTE" == *:* ]] || fail "RCLONE_REMOTE harus berformat <remote>:<folder>, mis. gdrive-crypt:nara-backups."
 command -v rclone >/dev/null || fail "rclone belum terpasang, tetapi RCLONE_REMOTE diisi."
 log "Upload ke $RCLONE_REMOTE ..."
-rclone copy "$BACKUP_DIR" "$RCLONE_REMOTE" --include '*.db.gz' || fail "Upload rclone gagal."
+rclone copy "$BACKUP_DIR" "$RCLONE_REMOTE" --include '*.dump' --include '*.db.gz' || fail "Upload rclone gagal."
 if [[ "$REMOTE_KEEP_DAYS" -gt 0 ]]; then
-    rclone delete "$RCLONE_REMOTE" --include '*.db.gz' --min-age "${REMOTE_KEEP_DAYS}d" \
+    rclone delete "$RCLONE_REMOTE" --include '*.dump' --include '*.db.gz' --min-age "${REMOTE_KEEP_DAYS}d" \
         || fail "Gagal menghapus backup lama di remote."
 fi
 log "Selesai: $count file di-backup dan di-upload."

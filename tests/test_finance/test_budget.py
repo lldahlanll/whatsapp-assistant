@@ -28,7 +28,6 @@ from whatsapp_platform.features.finance.service import (
     FinanceService,
     InvalidAmountError,
 )
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
     _calculate_budget_status,
@@ -37,11 +36,8 @@ from whatsapp_platform.infrastructure.finance.tool_executor import FinanceToolEx
 
 
 @pytest.fixture
-async def async_session_factory():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+async def async_session_factory(pg_url: str):
+    engine = create_async_engine(pg_url)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     yield factory
     await engine.dispose()

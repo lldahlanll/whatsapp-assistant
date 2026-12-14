@@ -1,8 +1,7 @@
 """SQLAlchemy Async engine and session setup."""
 
-from pathlib import Path
-
-from sqlalchemy import event
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -11,33 +10,38 @@ class Base(DeclarativeBase):
     pass
 
 
-def create_engine_and_session_factory(db_url: str):
-    # Ensure local directory exists for SQLite
-    if db_url.startswith("sqlite+aiosqlite:///"):
-        path_str = db_url.replace("sqlite+aiosqlite:///", "")
-        if path_str != ":memory:":
-            db_path = Path(path_str)
-            db_path.parent.mkdir(parents=True, exist_ok=True)
+class DatabaseConfigError(ValueError):
+    """DATABASE_URL kosong atau bukan PostgreSQL."""
 
-    engine = create_async_engine(db_url, echo=False, future=True)
-    if db_url.startswith("sqlite"):
-        event.listen(engine.sync_engine, "connect", _configure_sqlite_connection)
+
+CONNECT_TIMEOUT_SECONDS = 10
+COMMAND_TIMEOUT_SECONDS = 30
+
+
+def ensure_postgres_url(db_url: str) -> None:
+    """Tolak URL selain ``postgresql+asyncpg`` dengan petunjuk; URL asli tidak ditampilkan (berisi password)."""
+    try:
+        valid = make_url(db_url).drivername == "postgresql+asyncpg"
+    except ArgumentError:
+        valid = False
+    if not valid:
+        raise DatabaseConfigError(
+            "DATABASE_URL harus berupa postgresql+asyncpg://user:password@host:5432/database. "
+            "SQLite tidak didukung lagi; lihat DEPLOY.md untuk memindahkan data lama."
+        )
+
+
+def create_engine_and_session_factory(db_url: str):
+    ensure_postgres_url(db_url)
+    engine = create_async_engine(
+        db_url,
+        pool_size=5,
+        max_overflow=5,
+        # Cek koneksi sebelum dipakai, jadi bot pulih sendiri setelah PostgreSQL di-restart.
+        pool_pre_ping=True,
+        connect_args={"timeout": CONNECT_TIMEOUT_SECONDS, "command_timeout": COMMAND_TIMEOUT_SECONDS},
+    )
     async_session_factory = async_sessionmaker(
         engine, class_=AsyncSession, expire_on_commit=False
     )
     return engine, async_session_factory
-
-
-SQLITE_BUSY_TIMEOUT_MS = 10_000
-
-
-def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
-    """Pragma per koneksi: WAL (baca tidak memblokir tulis), tunggu lock, dan FK aktif."""
-    cursor = dbapi_connection.cursor()
-    try:
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
-        cursor.execute("PRAGMA foreign_keys=ON")
-    finally:
-        cursor.close()

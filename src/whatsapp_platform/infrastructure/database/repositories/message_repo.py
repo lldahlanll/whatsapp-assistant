@@ -1,7 +1,7 @@
 """SQLAlchemy Message Repository implementation."""
 
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from whatsapp_platform.domain.entities.message import Message, MessageDirection
@@ -47,7 +47,7 @@ class SQLAlchemyMessageRepository(IMessageRepository):
             # Atomic upsert — avoids race condition between concurrent coroutines
             # that would each see "not exists" and both try to INSERT.
             stmt = (
-                sqlite_insert(MessageModel)
+                insert(MessageModel)
                 .values(**values)
                 .on_conflict_do_update(
                     index_elements=[MessageModel.id],

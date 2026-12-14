@@ -378,7 +378,7 @@ async def test_correct_expense_updates_in_place_and_adjusts_balance(mock_repo: A
     mock_repo.get_transaction_by_id.return_value = orig_tx
     mock_repo.get_account_by_id.return_value = acc
 
-    def fake_update(transaction, balance_deltas):
+    def fake_update(transaction, balance_deltas, original):
         return transaction
 
     mock_repo.update_transaction_atomic.side_effect = fake_update
@@ -434,7 +434,7 @@ async def test_correct_expense_increase_adjusts_balance(mock_repo: AsyncMock, ow
     mock_repo.get_transaction_by_id.return_value = orig_tx
     mock_repo.get_account_by_id.return_value = acc
 
-    mock_repo.update_transaction_atomic.side_effect = lambda transaction, balance_deltas: transaction
+    mock_repo.update_transaction_atomic.side_effect = lambda transaction, balance_deltas, original: transaction
 
     # Edit from 50,000 to 80,000 (deduct extra 30,000)
     result = await svc.correct_transaction(

@@ -16,7 +16,6 @@ from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.domain.value_objects.message_content import TextContent
 from whatsapp_platform.domain.value_objects.message_status import MessageStatus
 from whatsapp_platform.domain.value_objects.session_status import SessionStatus
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.contact_repo import (
     SQLAlchemyContactRepository,
 )
@@ -32,11 +31,8 @@ from whatsapp_platform.infrastructure.database.repositories.session_repo import 
 
 
 @pytest.fixture
-async def async_session_factory():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+async def async_session_factory(pg_url: str):
+    engine = create_async_engine(pg_url)
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     yield session_factory
     await engine.dispose()

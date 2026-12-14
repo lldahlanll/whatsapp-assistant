@@ -28,7 +28,7 @@ from whatsapp_platform.infrastructure.ai.key_pool import KeyPool
 from whatsapp_platform.infrastructure.ai.memory_executor import MemoryToolExecutor
 from whatsapp_platform.infrastructure.ai.memory_tools import wants_memory_tools
 from whatsapp_platform.infrastructure.ai.provider_strategy import FixedPriorityStrategy
-from whatsapp_platform.infrastructure.ai.sqlite_store import AISQLiteStore
+from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 from whatsapp_platform.infrastructure.config.settings import Settings
 
 PRIVATE_CHAT = "628123456789@s.whatsapp.net"
@@ -110,9 +110,8 @@ async def test_store_rejects_prompt_injection(fact: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_store_persists_across_restart() -> None:
-    db = AISQLiteStore(":memory:")
-    await db.initialize()
+async def test_store_persists_across_restart(async_db_session_factory) -> None:
+    db = AIStore(async_db_session_factory)
     store = UserMemoryStore(db_store=db)
     await store.add(PRIVATE_CHAT, USER, "Suka kopi tanpa gula")
     await store.add(GROUP_CHAT, OTHER_USER, "Admin jaringan kantor")
@@ -126,7 +125,6 @@ async def test_store_persists_across_restart() -> None:
     again = UserMemoryStore(db_store=db)
     await again.initialize()
     assert await again.get_all(PRIVATE_CHAT, USER) == []
-    await db.close()
 
 
 # ─── Tool executor & policy ───────────────────────────────────────────────────

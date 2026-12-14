@@ -17,7 +17,6 @@ from whatsapp_platform.features.finance.service import (
 )
 from whatsapp_platform.infrastructure.ai.finance_fast_path import try_finance_mutation_fast_path
 from whatsapp_platform.infrastructure.ai.tool_policy import _select_finance_tools
-from whatsapp_platform.infrastructure.database.base import Base
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import (
     SQLAlchemyFinanceRepository,
 )
@@ -27,10 +26,8 @@ OWNER = "user1@s.whatsapp.net"
 
 
 @pytest.fixture
-async def svc():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def svc(pg_url: str):
+    engine = create_async_engine(pg_url)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     service = FinanceService(SQLAlchemyFinanceRepository(factory))
     await service.create_account(OWNER, "Dompet", AccountType.CASH, Decimal("1000000"))

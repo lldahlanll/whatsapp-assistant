@@ -7,20 +7,18 @@ from httpx import ASGITransport, AsyncClient
 from tests.test_api.conftest import MockContainer
 from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
 from whatsapp_platform.infrastructure.config.settings import Settings
-from whatsapp_platform.infrastructure.database.base import Base, create_engine_and_session_factory
+from whatsapp_platform.infrastructure.database.base import create_engine_and_session_factory
 from whatsapp_platform.presentation.api.app import create_api_app
 
 
 @pytest_asyncio.fixture
-async def health_env():
+async def health_env(pg_url: str):
     """Client + gateway, so tests can flip the WhatsApp connection state."""
-    engine, session_factory = create_engine_and_session_factory("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    engine, session_factory = create_engine_and_session_factory(pg_url)
     settings = Settings(
         app_env="development",
         session_name="test-session",
-        database_url="sqlite+aiosqlite:///:memory:",
+        database_url=pg_url,
         api_key="test-key",
     )
     container = MockContainer(settings, session_factory)
