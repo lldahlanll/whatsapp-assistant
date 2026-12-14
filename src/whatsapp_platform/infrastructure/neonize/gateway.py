@@ -40,6 +40,8 @@ from whatsapp_platform.infrastructure.neonize.event_mapper import NeonizeEventMa
 
 logger = structlog.get_logger()
 
+_CLIENT_STOP_TIMEOUT_SECONDS = 15.0
+
 
 class NeonizeGateway(IMessagingGateway):
     """Adapter wrapping the Neonize (Whatsmeow Go) client as an IMessagingGateway.
@@ -72,6 +74,10 @@ class NeonizeGateway(IMessagingGateway):
         self._startup_time: datetime | None = None
         # Cache identitas bot (nomor HP + LID) untuk deteksi mention di grup.
         self._own_user_ids: set[str] = set()
+        self._client_thread: threading.Thread | None = None
+        self._connect_lock = asyncio.Lock()
+        # True jika klien yang masih hidup tidak akan tersambung lagi sendiri (logout/disconnect).
+        self._client_stale = False
 
         self._register_neonize_event_handlers()
 
@@ -124,6 +130,7 @@ class NeonizeGateway(IMessagingGateway):
                 on_connect=getattr(ev, "OnConnect", False),
             )
             self._connected = False
+            self._client_stale = True
             event = NeonizeEventMapper.map_disconnected_ev(
                 self.session_name, reason="loggedout"
             )
@@ -247,8 +254,28 @@ class NeonizeGateway(IMessagingGateway):
         self._listeners[event_type].append(handler)
 
     async def connect(self) -> None:
-        """Start the Neonize client in a daemon thread, capturing the event loop."""
+        """Pastikan tepat satu klien Neonize berjalan (di daemon thread).
+
+        ``client.connect()`` memblokir selama klien hidup, dan Whatsmeow menyambung ulang sendiri
+        saat jaringan putus. Memanggilnya lagi membuat klien kedua untuk sesi yang sama; keduanya
+        lalu saling memutus tanpa henti. Jadi klien baru hanya dibuat jika yang lama sudah selesai,
+        atau setelah logout/disconnect (yang lama dihentikan dulu).
+        """
+        async with self._connect_lock:
+            await self._ensure_client_running()
+
+    async def _ensure_client_running(self) -> None:
         self._loop = asyncio.get_running_loop()
+        thread = self._client_thread
+        if thread is not None and thread.is_alive():
+            if not self._client_stale:
+                logger.debug("Neonize client still running; waiting for its own reconnect")
+                return
+            await asyncio.to_thread(self.client.stop)
+            await asyncio.to_thread(thread.join, _CLIENT_STOP_TIMEOUT_SECONDS)
+            if thread.is_alive():
+                raise GatewayException("Previous WhatsApp client did not stop; not starting another one")
+        self._client_stale = False
         # Catat waktu startup sebelum connect agar pesan offline yang di-replay
         # oleh WhatsApp (whatsmeow) tidak diproses oleh AI/feature handlers.
         self._startup_time = datetime.now(UTC)
@@ -264,17 +291,18 @@ class NeonizeGateway(IMessagingGateway):
             except Exception as exc:
                 logger.error("Error in Neonize client thread", error=str(exc), exc_info=True)
 
-        client_thread = threading.Thread(
+        self._client_thread = threading.Thread(
             target=run_client,
             daemon=True,
             name=f"Neonize-{self.session_name}",
         )
-        client_thread.start()
+        self._client_thread.start()
 
     async def disconnect(self) -> None:
         """Gracefully disconnect from WhatsApp."""
         logger.info("Disconnecting Neonize Gateway...", session=self.session_name)
         try:
+            self._client_stale = True
             self.client.disconnect()
             self._connected = False
         except Exception as exc:
