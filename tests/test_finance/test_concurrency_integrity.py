@@ -270,6 +270,8 @@ async def test_delete_uses_amount_from_concurrent_edit(env) -> None:
 
 
 async def test_reset_audits_every_row_written_concurrently(env) -> None:
+    from whatsapp_platform.features.finance.service import FinanceServiceError
+
     svc, repo, engine, _ = env
     reset_repo = SQLAlchemyFinanceRepository(repo._session_factory)  # tanpa pg_dump agar benar-benar bersamaan
     stop = asyncio.Event()
@@ -279,7 +281,7 @@ async def test_reset_audits_every_row_written_concurrently(env) -> None:
         while not stop.is_set():
             try:
                 tx = await svc.add_expense(OWNER, Decimal("1"), "kopi", account_id=account_id)
-            except Exception:  # rekening sudah di-reset: pencatatan memang harus ditolak
+            except FinanceServiceError:  # rekening sudah di-reset: pencatatan memang harus ditolak
                 return
             saved.append(tx.id)
 
@@ -287,7 +289,11 @@ async def test_reset_audits_every_row_written_concurrently(env) -> None:
         stop.clear()
         acc = await svc.create_account(OWNER, "BCA", AccountType.BANK, Decimal("1000000"))
         writers = [asyncio.create_task(keep_writing(acc.id)) for _ in range(6)]
-        await asyncio.sleep(0.15)
+        # Tunggu sampai penulis benar-benar berjalan; jeda tetap membuat test bergantung pada beban mesin.
+        target = len(saved) + 6
+        async with asyncio.timeout(30):
+            while len(saved) < target:
+                await asyncio.sleep(0.005)
         await reset_repo.reset_all_data(OWNER)
         stop.set()
         await asyncio.gather(*writers)
