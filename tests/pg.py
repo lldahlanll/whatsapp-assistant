@@ -1,13 +1,17 @@
 """Database PostgreSQL sekali pakai untuk test (lihat docker-compose.test.yml)."""
 
 import os
+import subprocess
 import uuid
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
+
+from whatsapp_platform.infrastructure.database.pg_backup import pg_command
 
 _HINT = (
     "TEST_DATABASE_URL belum diisi. Test database membutuhkan PostgreSQL:\n"
@@ -47,3 +51,10 @@ async def create_database(template: str | None = None) -> str:
 
 async def drop_database(url: str) -> None:
     await run_sql(_admin_url(), f'DROP DATABASE IF EXISTS "{make_url(url).database}" WITH (FORCE)', autocommit=True)
+
+
+def restore_dump(dump: Path, url: str) -> None:
+    """Pulihkan arsip pg_dump ke database `url`."""
+    args, env = pg_command("pg_restore", url)
+    with dump.open("rb") as src:
+        subprocess.run([*args, "--no-owner", "--exit-on-error"], stdin=src, env=env, check=True)  # noqa: S603
