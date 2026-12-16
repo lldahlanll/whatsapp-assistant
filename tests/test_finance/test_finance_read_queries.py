@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select, update
 
-from whatsapp_platform.domain.entities.finance import AccountType, BudgetProgress
+from whatsapp_platform.domain.entities.finance import AccountType, BudgetProgress, TransactionType
 from whatsapp_platform.features.finance.service import FinanceService
 from whatsapp_platform.infrastructure.database.models import FinanceBudgetModel, FinanceTransactionModel
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import SQLAlchemyFinanceRepository
@@ -204,3 +204,22 @@ async def test_category_summary_has_category_id(svc, repo, async_db_session_fact
     summary = await repo.get_category_summary(OWNER, _wib(2026, 12, 1), _wib(2027, 1, 1))
 
     assert [(c.category_id, c.total) for c in summary] == [(tx.category_id, Decimal("5")), (None, Decimal("1"))]
+
+
+async def test_category_summary_of_income(svc, repo) -> None:
+    bca = await _account(svc, "BCA")
+    gaji = await svc.add_income(OWNER, Decimal("700"), "gaji", "Gaji", bca, _wib(2026, 12, 2))
+    await svc.add_income(OWNER, Decimal("300"), "gaji", "Gaji", bca, _wib(2026, 12, 3))
+    bonus = await svc.add_income(OWNER, Decimal("50"), "bonus", "Bonus", bca, _wib(2026, 12, 4))
+    batal = await svc.add_income(OWNER, Decimal("999"), "batal", "Bonus", bca, _wib(2026, 12, 5))
+    await svc.reverse_transaction(OWNER, batal.id)
+    await svc.add_expense(OWNER, Decimal("5"), category_name=FOOD, account_id=bca, date=_wib(2026, 12, 2))
+    await svc.add_income(OWNER, Decimal("7"), "bulan depan", "Gaji", bca, _wib(2027, 1, 1))
+
+    summary = await repo.get_category_summary(
+        OWNER, _wib(2026, 12, 1), _wib(2027, 1, 1), TransactionType.INCOME
+    )
+
+    assert [(c.category_id, c.total, c.transaction_count) for c in summary] == [
+        (gaji.category_id, Decimal("1000"), 2), (bonus.category_id, Decimal("50"), 1)
+    ]

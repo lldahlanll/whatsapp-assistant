@@ -999,7 +999,11 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         return found
 
     async def get_category_summary(
-        self, owner_jid: str, start: datetime, end: datetime
+        self,
+        owner_jid: str,
+        start: datetime,
+        end: datetime,
+        transaction_type: TransactionType = TransactionType.EXPENSE,
     ) -> list[CategorySummary]:
         async with self._session() as session:
             result = await session.execute(
@@ -1009,7 +1013,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                     func.count(FinanceTransactionModel.id).label("count"),
                 ).where(
                     FinanceTransactionModel.owner_jid == owner_jid,
-                    FinanceTransactionModel.transaction_type == TransactionType.EXPENSE.value,
+                    FinanceTransactionModel.transaction_type == transaction_type.value,
                     FinanceTransactionModel.transaction_date >= start,
                     FinanceTransactionModel.transaction_date < end,
                     FinanceTransactionModel.is_reversed.is_(False),

@@ -77,6 +77,9 @@ async def test_summary_matches_the_bot(client, svc) -> None:
         for c in await svc.get_expense_summary(OWNER)
     ]
     assert len(body["categories"]) == 7
+    [salary] = body["income_categories"]
+    assert salary["total"] == expected["income"] == "8000000.00"
+    assert salary["count"] == 1
     [budget] = await svc.list_budgets(OWNER)
     assert body["budgets"] == [
         {
@@ -96,6 +99,7 @@ async def test_summary_of_a_past_month(client, svc) -> None:
     body = (await client.get("/v1/summary", params={"month": f"{year}-{month:02d}"})).json()
 
     assert body["cashflow"] == {"income": "0.00", "expense": "111.00", "net": "-111.00"}
+    assert body["income_categories"] == []
     assert body["trend"][-1]["month"] == f"{year}-{month:02d}"
     assert [b["amount"] for b in body["budgets"]] == ["1000000.00"]
     assert body["balance"]["total"] == _money((await svc.get_total_balance(OWNER))["total"])
@@ -174,7 +178,7 @@ async def test_owner_without_data_gets_an_empty_answer(client) -> None:
     body = (await client.get("/v1/summary")).json()
     assert body["balance"] == {"total": "0.00", "available": "0.00", "investment": "0.00", "accounts": []}
     assert body["cashflow"] == {"income": "0.00", "expense": "0.00", "net": "0.00"}
-    assert body["categories"] == body["budgets"] == body["recent_transactions"] == []
+    assert body["categories"] == body["income_categories"] == body["budgets"] == body["recent_transactions"] == []
     assert (await client.get("/v1/transactions")).json() == {"items": [], "next_cursor": None}
     assert (await client.get("/v1/filters")).json() == {"accounts": [], "categories": []}
 
