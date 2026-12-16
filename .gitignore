@@ -27,6 +27,8 @@ coverage.xml
 .env.docker
 .env.docker.*
 .env.postgres
+.env.finance-api
+.env.finance-api.mati
 .env.backup
 .env.*.local
 *.secret

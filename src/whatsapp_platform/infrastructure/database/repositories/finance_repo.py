@@ -6,13 +6,14 @@ import asyncio
 import json
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from datetime import date as date_type
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -203,16 +204,12 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             await session.refresh(model)
             return _account_from_model(model)
 
-    async def get_accounts(self, owner_jid: str) -> list[FinanceAccount]:
+    async def get_accounts(self, owner_jid: str, include_inactive: bool = False) -> list[FinanceAccount]:
         async with self._session() as session:
-            result = await session.execute(
-                select(FinanceAccountModel)
-                .where(
-                    FinanceAccountModel.owner_jid == owner_jid,
-                    FinanceAccountModel.is_active.is_(True),
-                )
-                .order_by(FinanceAccountModel.created_at)
-            )
+            q = select(FinanceAccountModel).where(FinanceAccountModel.owner_jid == owner_jid)
+            if not include_inactive:
+                q = q.where(FinanceAccountModel.is_active.is_(True))
+            result = await session.execute(q.order_by(FinanceAccountModel.created_at))
             return [_account_from_model(m) for m in result.scalars().all()]
 
     async def get_account_by_id(self, account_id: str, owner_jid: str) -> FinanceAccount | None:
@@ -687,8 +684,6 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         limit: int = 5,
     ) -> list[FinanceTransaction]:
         """Cari transaksi berdasarkan keyword deskripsi dan/atau tanggal."""
-        from sqlalchemy import or_
-
         async with self._session() as session:
             q = select(FinanceTransactionModel).where(
                 FinanceTransactionModel.owner_jid == owner_jid,
@@ -906,6 +901,103 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             top_expense_categories=cat_summary[:5],
         )
 
+    async def get_monthly_trend(
+        self, owner_jid: str, year: int, month: int, months: int = 6
+    ) -> list[MonthlySummary]:
+        """Pemasukan dan pengeluaran ``months`` bulan yang berakhir di (year, month), terlama dulu."""
+        last = year * 12 + month - 1
+        periods = [(n // 12, n % 12 + 1) for n in range(last - months + 1, last + 1)]
+        bounds = [month_bounds_utc(y, m) for y, m in periods]
+        bucket = case(
+            *((FinanceTransactionModel.transaction_date < end, i) for i, (_, end) in enumerate(bounds))
+        ).label("bucket")
+
+        async with self._session() as session:
+            result = await session.execute(
+                select(
+                    bucket,
+                    FinanceTransactionModel.transaction_type,
+                    func.sum(FinanceTransactionModel.amount).label("total"),
+                ).where(
+                    FinanceTransactionModel.owner_jid == owner_jid,
+                    FinanceTransactionModel.transaction_date >= bounds[0][0],
+                    FinanceTransactionModel.transaction_date < bounds[-1][1],
+                    FinanceTransactionModel.is_reversed.is_(False),
+                    FinanceTransactionModel.reversal_of_id.is_(None),
+                ).group_by("bucket", FinanceTransactionModel.transaction_type)
+            )
+            totals = {(row.bucket, row.transaction_type): Decimal(str(row.total)) for row in result.all()}
+
+        trend = []
+        for i, (y, m) in enumerate(periods):
+            income = totals.get((i, TransactionType.INCOME.value), Decimal("0"))
+            expense = totals.get((i, TransactionType.EXPENSE.value), Decimal("0"))
+            trend.append(
+                MonthlySummary(year=y, month=m, total_income=income, total_expense=expense, net=income - expense)
+            )
+        return trend
+
+    async def find_transactions(
+        self,
+        owner_jid: str,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        account_id: str | None = None,
+        category_id: str | None = None,
+        transaction_type: str | None = None,
+        keyword: str | None = None,
+        before: tuple[datetime, str] | None = None,
+        limit: int = 50,
+    ) -> list[FinanceTransaction]:
+        """Cari transaksi dengan filter gabungan, terbaru dulu.
+
+        ``before`` = (transaction_date, id) baris terakhir halaman sebelumnya. Rekening cocok sebagai
+        sumber maupun tujuan transfer.
+        """
+        tx = FinanceTransactionModel
+        q = select(tx).where(tx.owner_jid == owner_jid, tx.is_reversed.is_(False), tx.reversal_of_id.is_(None))
+        if start:
+            q = q.where(tx.transaction_date >= start)
+        if end:
+            q = q.where(tx.transaction_date < end)
+        if account_id:
+            q = q.where(or_(tx.account_id == account_id, tx.transfer_to_account_id == account_id))
+        if category_id:
+            q = q.where(tx.category_id == category_id)
+        if transaction_type:
+            q = q.where(tx.transaction_type == transaction_type)
+        if keyword:
+            q = q.where(
+                or_(
+                    tx.description.icontains(keyword, autoescape=True),
+                    tx.human_tx_id.icontains(keyword, autoescape=True),
+                )
+            )
+        if before:
+            q = q.where(tuple_(tx.transaction_date, tx.id) < before)
+        q = q.order_by(tx.transaction_date.desc(), tx.id.desc()).limit(limit)
+
+        async with self._session() as session:
+            rows = (await session.execute(q)).scalars().all()
+            transfer_ids = {t.transfer_to_account_id for t in rows if t.transfer_to_account_id}
+            accounts = await self._fetch_accounts_by_ids(session, {t.account_id for t in rows} | transfer_ids)
+            categories = await self._fetch_categories_by_ids(session, {t.category_id for t in rows if t.category_id})
+
+        found = []
+        for t in rows:
+            category = categories.get(t.category_id or "", {})
+            found.append(
+                _transaction_from_model(
+                    t,
+                    account_name=accounts.get(t.account_id),
+                    category_name=category.get("name"),
+                    category_icon=category.get("icon"),
+                    transfer_to_account_name=accounts.get(t.transfer_to_account_id or ""),
+                )
+            )
+        return found
+
     async def get_category_summary(
         self, owner_jid: str, start: datetime, end: datetime
     ) -> list[CategorySummary]:
@@ -946,6 +1038,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                     category_icon=cat.get("icon"),
                     total=Decimal(str(row.total or 0)),
                     transaction_count=row.count,
+                    category_id=row.category_id,
                 )
             )
         return summaries
@@ -1138,43 +1231,45 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             await session.commit()
             return True
 
+    async def _pending_recurring_budgets(
+        self, session: AsyncSession, owner_jid: str, month: int, year: int
+    ) -> list[FinanceBudgetModel]:
+        """Budget berulang dari bulan sebelumnya yang belum ada di (month, year). Hanya membaca."""
+        existing = set(
+            (
+                await session.execute(
+                    select(FinanceBudgetModel.category_id).where(
+                        FinanceBudgetModel.owner_jid == owner_jid,
+                        FinanceBudgetModel.month == month,
+                        FinanceBudgetModel.year == year,
+                    )
+                )
+            ).scalars()
+        )
+        earlier = (
+            await session.execute(
+                select(FinanceBudgetModel)
+                .where(
+                    FinanceBudgetModel.owner_jid == owner_jid,
+                    (FinanceBudgetModel.year * 12 + FinanceBudgetModel.month) < year * 12 + month,
+                )
+                .order_by(FinanceBudgetModel.year.desc(), FinanceBudgetModel.month.desc())
+            )
+        ).scalars()
+
+        latest: dict[str, FinanceBudgetModel] = {}
+        for budget in earlier:
+            latest.setdefault(budget.category_id, budget)  # hanya baris terbaru per kategori yang menentukan
+        return [b for b in latest.values() if b.is_recurring and b.category_id not in existing]
+
     async def carry_over_recurring_budgets(
         self, owner_jid: str, month: int, year: int
     ) -> int:
-        target = year * 12 + month
         async with self._session() as session:
             await _lock_owner(session, owner_jid)
-            existing = set(
-                (
-                    await session.execute(
-                        select(FinanceBudgetModel.category_id).where(
-                            FinanceBudgetModel.owner_jid == owner_jid,
-                            FinanceBudgetModel.month == month,
-                            FinanceBudgetModel.year == year,
-                        )
-                    )
-                ).scalars()
-            )
-            earlier = (
-                await session.execute(
-                    select(FinanceBudgetModel)
-                    .where(
-                        FinanceBudgetModel.owner_jid == owner_jid,
-                        (FinanceBudgetModel.year * 12 + FinanceBudgetModel.month) < target,
-                    )
-                    .order_by(FinanceBudgetModel.year.desc(), FinanceBudgetModel.month.desc())
-                )
-            ).scalars().all()
-
-            seen: set[str] = set()
-            created = 0
+            pending = await self._pending_recurring_budgets(session, owner_jid, month, year)
             now = datetime.now(UTC)
-            for src in earlier:
-                if src.category_id in seen:
-                    continue
-                seen.add(src.category_id)  # hanya baris terbaru per kategori yang menentukan
-                if src.category_id in existing or not src.is_recurring:
-                    continue
+            for src in pending:
                 session.add(
                     FinanceBudgetModel(
                         id=str(uuid.uuid4()),
@@ -1188,7 +1283,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                         updated_at=now,
                     )
                 )
-                created += 1
+            created = len(pending)
             if not created:
                 return 0
             try:
@@ -1236,9 +1331,17 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         )
 
     async def list_budgets_with_progress(
-        self, owner_jid: str, month: int, year: int
+        self, owner_jid: str, month: int, year: int, include_recurring: bool = False
     ) -> list[BudgetProgress]:
         budgets = await self.get_budgets(owner_jid, month, year)
+        if include_recurring:
+            async with self._session() as session:
+                pending = await self._pending_recurring_budgets(session, owner_jid, month, year)
+                categories = await self._fetch_categories_by_ids(session, {b.category_id for b in pending})
+            for model in pending:
+                info = categories.get(model.category_id, {})
+                source = _budget_from_model(model, category_name=info.get("name"), category_icon=info.get("icon"))
+                budgets.append(replace(source, month=month, year=year))
         if not budgets:
             return []
 

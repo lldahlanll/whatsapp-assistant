@@ -55,6 +55,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - `POST /api/v1/session/disconnect` — Putuskan sesi WhatsApp
 - Semua endpoint `/api/v1/*` butuh header `X-API-Key`; selama `API_KEY` kosong, endpoint tersebut membalas 503
 - Swagger docs di `/docs` mati secara default, aktifkan dengan `API_DOCS_ENABLED=true` (jangan di production)
+- **API keuangan** terpisah dan hanya-baca untuk aplikasi HP (opsional, lihat [DEPLOY.md](DEPLOY.md#9-api-keuangan-untuk-aplikasi))
 
 ### ⚙️ Infrastruktur & DevOps
 - **Async-first** — Full `asyncio` untuk performa optimal

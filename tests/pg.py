@@ -1,6 +1,8 @@
 """Database PostgreSQL sekali pakai untuk test (lihat docker-compose.test.yml)."""
 
 import os
+import shlex
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
@@ -58,3 +60,41 @@ def restore_dump(dump: Path, url: str) -> None:
     args, env = pg_command("pg_restore", url)
     with dump.open("rb") as src:
         subprocess.run([*args, "--no-owner", "--exit-on-error"], stdin=src, env=env, check=True)  # noqa: S603
+
+
+READER_PASSWORD = "a1" * 24
+_SETUP_READER = Path(__file__).parents[1] / "scripts" / "setup_finance_reader.sh"
+
+
+def reader_url(url: str) -> str:
+    """URL database yang sama, tetapi masuk sebagai finance_reader."""
+    return make_url(url).set(username="finance_reader", password=READER_PASSWORD).render_as_string(hide_password=False)
+
+
+def setup_finance_reader(
+    url: str, workdir: Path, password: str | None = READER_PASSWORD
+) -> subprocess.CompletedProcess[str]:
+    """Jalankan setup_finance_reader.sh terhadap database test; ``password=None`` = tanpa .env.finance-api."""
+    root = workdir / "repo"
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    (root / "bin").mkdir(exist_ok=True)
+    shutil.copy(_SETUP_READER, root / "scripts")  # di luar repo, jadi file .env milik server tidak terbaca
+    if password is not None:
+        (root / ".env.finance-api").write_text(
+            f'FINANCE_API_DATABASE_URL="postgresql+asyncpg://finance_reader:{password}@whatsapp-postgres:5432/whatsapp"\n'
+        )
+    # `docker exec -i whatsapp-postgres psql <argumen>` diteruskan ke database test (argumen terakhir yang menang).
+    args, pg_env = pg_command("psql", url)
+    shim = root / "bin" / "docker"
+    shim.write_text(
+        "#!/usr/bin/env bash\n"
+        '[[ "$1 $2 $3 $4" == "exec -i whatsapp-postgres psql" ]] || { echo "docker tak terduga: $*" >&2; exit 97; }\n'
+        f'shift 4; PATH={shlex.quote(os.environ["PATH"])} exec {shlex.join(args[:1 + args.index("psql")])} "$@" '
+        f'{shlex.join(args[1 + args.index("psql"):])}\n'
+    )
+    shim.chmod(0o755)
+    env = {**pg_env, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}
+    return subprocess.run(  # noqa: S603
+        ["bash", str(root / "scripts" / _SETUP_READER.name)],  # noqa: S607
+        env=env, capture_output=True, text=True, check=False,
+    )

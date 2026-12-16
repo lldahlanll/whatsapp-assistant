@@ -1,0 +1,249 @@
+"""Aplikasi FastAPI untuk API keuangan (hanya GET, satu pemilik, satu token)."""
+
+import asyncio
+import base64
+import hashlib
+import secrets
+import time
+import traceback
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Annotated, Any
+
+import asyncpg  # type: ignore[import-untyped]
+import structlog
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from starlette.exceptions import HTTPException
+
+from whatsapp_platform.domain.entities.finance import FinanceTransaction, TransactionType
+from whatsapp_platform.finance_api.schemas import (
+    AccountOption,
+    Balance,
+    Budget,
+    Cashflow,
+    CategoryOption,
+    CategoryTotal,
+    Filters,
+    Health,
+    Summary,
+    Transaction,
+    TransactionPage,
+    TrendMonth,
+    local_time,
+)
+from whatsapp_platform.finance_api.settings import FinanceApiSettings
+from whatsapp_platform.infrastructure.database.base import create_engine_and_session_factory
+from whatsapp_platform.infrastructure.database.repositories.finance_repo import SQLAlchemyFinanceRepository
+from whatsapp_platform.infrastructure.database.types import to_utc
+from whatsapp_platform.shared.utils.timezone import month_bounds_utc, now_local
+
+logger = structlog.get_logger()
+
+HEALTH_TIMEOUT_SECONDS = 5
+RECENT_TRANSACTIONS = 10
+
+_HTTP_ERRORS = {
+    401: ("unauthorized", "Token tidak ada atau salah."),
+    404: ("not_found", "Alamat tidak ditemukan."),
+    405: ("method_not_allowed", "API ini hanya bisa dibaca."),
+}
+
+# [0-9], bukan \d: \d juga menerima angka dari aksara lain.
+Month = Annotated[str | None, Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
+RowId = Annotated[str | None, Query(max_length=36)]
+
+
+def _error(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status, headers=headers)
+
+
+def _invalid_parameter(name: str) -> JSONResponse:
+    return _error(422, "invalid_parameter", f"Parameter '{name}' tidak valid.")
+
+
+class _InvalidCursorError(ValueError):
+    pass
+
+
+def _encode_cursor(tx: FinanceTransaction) -> str:
+    position = f"{tx.transaction_date.isoformat()}|{tx.id}"
+    return base64.urlsafe_b64encode(position.encode()).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True).decode()
+        moment, _, row_id = raw.partition("|")
+        date = datetime.fromisoformat(moment)
+        if date.tzinfo is None or not row_id:
+            raise _InvalidCursorError
+        return to_utc(date), row_id
+    except (ValueError, OverflowError) as exc:
+        raise _InvalidCursorError from exc
+
+
+def _database_unavailable(exc: Exception) -> bool:
+    if isinstance(exc, DBAPIError):
+        return exc.connection_invalidated or isinstance(exc, OperationalError | InterfaceError)
+    # Galat asyncpg tanpa bungkus SQLAlchemy hanya muncul saat membuka koneksi.
+    return isinstance(exc, OSError | TimeoutError | PoolTimeoutError | asyncpg.PostgresError | asyncpg.InterfaceError)
+
+
+def _parse_month(month: str | None) -> tuple[int, int]:
+    if month is None:
+        now = now_local()
+        return now.year, now.month
+    return int(month[:4]), int(month[5:])
+
+
+def create_app(settings: FinanceApiSettings) -> FastAPI:
+    """Aplikasi siap pakai. Koneksi database baru dibuka saat pertama dipakai, jadi boleh menyala duluan."""
+    engine, session_factory = create_engine_and_session_factory(settings.database_url.get_secret_value())
+    repo = SQLAlchemyFinanceRepository(session_factory)
+    owner = settings.owner_jid
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await engine.dispose()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=lifespan)
+    app.state.engine = engine
+
+    async def require_token(authorization: Annotated[str, Header()] = "") -> None:
+        scheme, _, token = authorization.partition(" ")
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        if scheme.lower() != "bearer" or not token or not secrets.compare_digest(digest, settings.token_sha256):
+            raise HTTPException(401)
+
+    # ── Galat, log, dan header ────────────────────────────────────────────────
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        code, message = _HTTP_ERRORS.get(exc.status_code, ("http_error", "Permintaan tidak bisa diproses."))
+        headers = dict(exc.headers or {})
+        if exc.status_code == 401:
+            headers["WWW-Authenticate"] = "Bearer"
+        return _error(exc.status_code, code, message, headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        return _invalid_parameter(str(exc.errors()[0]["loc"][-1]))
+
+    @app.exception_handler(_InvalidCursorError)
+    async def cursor_error(_: Request, __: _InvalidCursorError) -> JSONResponse:
+        return _invalid_parameter("cursor")
+
+    def failure_response(exc: Exception, path: str) -> JSONResponse:
+        # Teks galat SQLAlchemy memuat parameter query (nominal, kata kunci), jadi hanya jenis dan
+        # lokasinya yang dicatat.
+        unavailable = _database_unavailable(exc)
+        frames = traceback.extract_tb(exc.__traceback__)[-5:]
+        logger.error(
+            "Finance API request failed",
+            path=path,
+            error_type=type(exc).__name__,
+            sqlstate=getattr(getattr(exc, "orig", exc), "sqlstate", None),
+            database_unavailable=unavailable,
+            location=[f"{f.filename}:{f.lineno} {f.name}" for f in frames],
+        )
+        if unavailable:
+            return _error(503, "database_unavailable", "Data sedang tidak bisa dibaca. Coba lagi sebentar lagi.")
+        return _error(500, "internal_error", "Terjadi kesalahan di server.")
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        started = time.monotonic()
+        failure: Exception | None = None
+        try:
+            response = await call_next(request)
+        except Exception as exc:  # noqa: BLE001 - galat yang lolos akan dicatat uvicorn lengkap dengan isinya
+            failure = exc
+        # Alamat yang tidak dikenal tidak dicatat apa adanya, karena isinya bebas diatur orang luar.
+        path = getattr(request.scope.get("route"), "path", "(tidak dikenal)")
+        if failure is not None:
+            response = failure_response(failure, path)
+        response.headers["Cache-Control"] = "no-store"
+        if path != "/health" or response.status_code != 200:
+            logger.info(
+                "Finance API request",
+                method=request.method,
+                path=path,
+                status=response.status_code,
+                duration_ms=round((time.monotonic() - started) * 1000),
+            )
+        return response
+
+    # ── Endpoint ──────────────────────────────────────────────────────────────
+
+    @app.get("/health")
+    async def health() -> Health:
+        async with asyncio.timeout(HEALTH_TIMEOUT_SECONDS), engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return Health(status="ok")
+
+    v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
+
+    @v1.get("/summary")
+    async def summary(month: Month = None) -> Summary:
+        now = now_local()
+        year, month_number = _parse_month(month)
+        start, end = month_bounds_utc(year, month_number)
+        trend = await repo.get_monthly_trend(owner, year, month_number)
+        budgets = await repo.list_budgets_with_progress(
+            owner, month_number, year, include_recurring=(year, month_number) == (now.year, now.month)
+        )
+        return Summary(
+            month=f"{year}-{month_number:02d}",
+            generated_at=local_time(now),
+            balance=Balance.build(await repo.get_accounts(owner)),
+            cashflow=Cashflow.build(trend[-1]),
+            trend=[TrendMonth.build(m) for m in trend],
+            categories=[CategoryTotal.build(c) for c in await repo.get_category_summary(owner, start, end)],
+            budgets=[Budget.build(b) for b in budgets],
+            recent_transactions=[
+                Transaction.build(t) for t in await repo.find_transactions(owner, limit=RECENT_TRANSACTIONS)
+            ],
+        )
+
+    @v1.get("/transactions")
+    async def transactions(
+        month: Month = None,
+        account_id: RowId = None,
+        category_id: RowId = None,
+        type: TransactionType | None = None,
+        q: Annotated[str | None, Query(max_length=100)] = None,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> TransactionPage:
+        filters: dict[str, Any] = {
+            "account_id": account_id,
+            "category_id": category_id,
+            "transaction_type": type.value if type else None,
+            "keyword": q.strip() if q else None,
+            "before": None if cursor is None else _decode_cursor(cursor),
+        }
+        if month:
+            filters["start"], filters["end"] = month_bounds_utc(*_parse_month(month))
+        rows = await repo.find_transactions(owner, limit=limit + 1, **filters)
+        page = rows[:limit]
+        return TransactionPage(
+            items=[Transaction.build(t) for t in page],
+            next_cursor=_encode_cursor(page[-1]) if len(rows) > limit else None,
+        )
+
+    @v1.get("/filters")
+    async def filters() -> Filters:
+        return Filters(
+            accounts=[AccountOption.build(a) for a in await repo.get_accounts(owner, include_inactive=True)],
+            categories=[CategoryOption.build(c) for c in await repo.get_categories(owner)],
+        )
+
+    app.include_router(v1)
+    return app

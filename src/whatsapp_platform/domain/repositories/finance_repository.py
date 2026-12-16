@@ -26,7 +26,7 @@ class IFinanceRepository(ABC):
     async def create_account(self, account: FinanceAccount) -> FinanceAccount: ...
 
     @abstractmethod
-    async def get_accounts(self, owner_jid: str) -> list[FinanceAccount]: ...
+    async def get_accounts(self, owner_jid: str, include_inactive: bool = False) -> list[FinanceAccount]: ...
 
     @abstractmethod
     async def get_account_by_id(self, account_id: str, owner_jid: str) -> FinanceAccount | None: ...
@@ -191,8 +191,10 @@ class IFinanceRepository(ABC):
 
     @abstractmethod
     async def list_budgets_with_progress(
-        self, owner_jid: str, month: int, year: int
-    ) -> list[BudgetProgress]: ...
+        self, owner_jid: str, month: int, year: int, include_recurring: bool = False
+    ) -> list[BudgetProgress]:
+        """``include_recurring``: ikut tampilkan budget berulang yang belum disalin, tanpa menyimpannya."""
+        ...
 
     # ── Reset ─────────────────────────────────────────────────────────────────
 
