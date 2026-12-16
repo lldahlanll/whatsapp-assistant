@@ -390,8 +390,8 @@ Simpan `storage/session.db`, `storage/ai_data.db`, dan image `:sqlite` sampai ya
 ## 9. API Keuangan untuk Aplikasi
 
 Opsional. Container `whatsapp-finance-api` menyajikan data keuangan untuk aplikasi HP: hanya bisa membaca, dan tetap
-jalan saat bot mati. Bot harus sudah pernah dinyalakan supaya tabelnya ada. Langkah ini butuh domain yang DNS-nya mengarah
-ke server, dan Nginx Proxy Manager di jaringan Docker `shared_network`.
+jalan saat bot mati. Bot harus sudah pernah dinyalakan supaya tabelnya ada. Langkah ini butuh subdomain yang sampai ke
+server (lewat DNS biasa atau Cloudflare Tunnel, lihat langkah 3), dan Nginx Proxy Manager di jaringan Docker `shared_network`.
 
 **1. Siapkan pengaturan**
 
@@ -417,12 +417,28 @@ docker exec whatsapp-postgres psql -U postgres -d whatsapp -Atc 'SELECT DISTINCT
 
 Jika gagal, `docker logs whatsapp-finance-api` menyebut pengaturan mana yang salah.
 
-**3. Sambungkan domain** di Nginx Proxy Manager → *Proxy Hosts* → *Add Proxy Host*:
+**3. Sambungkan domain.** Caranya tergantung bagaimana subdomain sampai ke server.
+
+*a. Server di belakang Cloudflare Tunnel* (IP server lokal, `cloudflared` berjalan di host). Ini cara yang dipakai server
+produksi saat ini.
+
+1. Cloudflare → *Zero Trust* → *Networks* → *Tunnels* → tunnel server ini → *Configure* → tab *Public Hostname* → *Add a
+   public hostname*: isi subdomain dan domain, *Type* `HTTP`, *URL* `localhost:80` (Nginx Proxy Manager). Record DNS
+   dibuat otomatis. Pakai subdomain satu tingkat (`x.domain`), karena sertifikat gratis Cloudflare tidak mencakup
+   `a.b.domain`.
+2. Nginx Proxy Manager → *Proxy Hosts* → *Add Proxy Host*:
 
 | Tab | Isian |
 |---|---|
 | Details | *Domain Names*: subdomain Anda. *Scheme*: `http`. *Forward Hostname*: `whatsapp-finance-api`. *Port*: `8079`. Aktifkan *Block Common Exploits*, dan **jangan** aktifkan *Cache Assets* |
-| SSL | *Request a new SSL Certificate*, lalu aktifkan *Force SSL* dan *HTTP/2 Support* |
+| SSL | **Biarkan kosong.** HTTPS ditangani Cloudflare, dan tunnel mengirim HTTP biasa ke NPM, jadi *Force SSL* di sini membuat redirect berulang |
+
+Pastikan *SSL/TLS* → *Edge Certificates* → *Always Use HTTPS* aktif di Cloudflare, supaya token tidak pernah terkirim lewat
+HTTP polos. Periksa: `curl -sI http://SUBDOMAIN_ANDA/health` harus menjawab `301` ke `https://`.
+
+*b. DNS mengarah langsung ke IP publik server* (port 80 dan 443 terbuka ke NPM): buat record `A` subdomain ke IP server,
+lalu buat Proxy Host dengan tab *Details* yang sama seperti di atas, dan di tab *SSL* pilih *Request a new SSL
+Certificate* serta aktifkan *Force SSL* dan *HTTP/2 Support*.
 
 **4. Periksa** dari komputer lain. Yang pertama harus `{"status":"ok"}`, yang kedua harus ditolak dengan `unauthorized`:
 
