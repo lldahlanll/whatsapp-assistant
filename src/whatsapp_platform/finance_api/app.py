@@ -206,6 +206,10 @@ def create_app(settings: FinanceApiSettings) -> FastAPI:
             cashflow=Cashflow.build(trend[-1]),
             trend=[TrendMonth.build(m) for m in trend],
             categories=[CategoryTotal.build(c) for c in await repo.get_category_summary(owner, start, end)],
+            income_categories=[
+                CategoryTotal.build(c)
+                for c in await repo.get_category_summary(owner, start, end, TransactionType.INCOME)
+            ],
             budgets=[Budget.build(b) for b in budgets],
             recent_transactions=[
                 Transaction.build(t) for t in await repo.find_transactions(owner, limit=RECENT_TRANSACTIONS)

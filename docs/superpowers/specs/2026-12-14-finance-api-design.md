@@ -73,6 +73,7 @@ Semua isi layar utama. `month` opsional, default bulan berjalan WIB.
   "cashflow": {"income": "8000000.00", "expense": "3200000.00", "net": "4800000.00"},
   "trend": [{"month": "2026-07", "income": "0.00", "expense": "0.00", "net": "0.00"}],
   "categories": [{"id": "...", "name": "Makan", "icon": "🍜", "total": "1200000.00", "count": 24}],
+  "income_categories": [{"id": "...", "name": "Gaji", "icon": "💼", "total": "8000000.00", "count": 1}],
   "budgets": [{"category_id": "...", "category": "Makan", "icon": "🍜", "amount": "1500000.00", "spent": "1080000.00",
                "remaining": "420000.00", "percentage": 72.0, "status": "perhatian"}],
   "recent_transactions": []
@@ -82,6 +83,8 @@ Semua isi layar utama. `month` opsional, default bulan berjalan WIB.
 - `balance` selalu saldo saat ini, bukan saldo pada `month`.
 - `trend` berisi 6 bulan yang berakhir di `month`, urut dari yang terlama. Bulan tanpa transaksi tetap ada dengan nilai 0.
 - `categories` memuat semua kategori pengeluaran, tidak hanya lima teratas seperti laporan bot.
+- `income_categories` (ditambahkan 2026-12-16 untuk aplikasi Flutter) berbentuk sama, untuk pemasukan. Jumlah
+  `total`-nya sama dengan `cashflow.income`.
 - `status` budget memakai teks bot: `aman`, `perhatian`, `hampir habis`, atau `melebihi budget`.
 - `id` kategori dipakai untuk membuka daftar transaksinya. Pengeluaran tanpa kategori memakai `"id": null`.
 - `recent_transactions` berisi 10 transaksi terakhir dari semua bulan, dengan bentuk seperti 5.2.

@@ -157,6 +157,7 @@ class Summary(BaseModel):
     cashflow: Cashflow
     trend: list[TrendMonth]
     categories: list[CategoryTotal]
+    income_categories: list[CategoryTotal]
     budgets: list[Budget]
     recent_transactions: list[Transaction]
 

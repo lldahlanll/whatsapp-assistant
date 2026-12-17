@@ -15,6 +15,7 @@ from whatsapp_platform.domain.entities.finance import (
     FinanceCategory,
     FinanceTransaction,
     MonthlySummary,
+    TransactionType,
 )
 
 
@@ -151,7 +152,11 @@ class IFinanceRepository(ABC):
 
     @abstractmethod
     async def get_category_summary(
-        self, owner_jid: str, start: datetime, end: datetime
+        self,
+        owner_jid: str,
+        start: datetime,
+        end: datetime,
+        transaction_type: TransactionType = TransactionType.EXPENSE,
     ) -> list[CategorySummary]: ...
 
     # ── Budgets ───────────────────────────────────────────────────────────────
