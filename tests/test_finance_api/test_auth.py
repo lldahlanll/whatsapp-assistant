@@ -136,6 +136,55 @@ async def test_success_resets_the_count(guest, clock) -> None:
     assert (await _login(guest, clock)).status_code == 200
 
 
+async def _fail_until_locked(client: AsyncClient, clock: FakeClock):
+    """Lima kode salah; kembalikan jawaban yang kelima (yang mengunci)."""
+    wrong = clock.code(5)
+    for _ in range(4):
+        assert (await _login(client, clock, code=wrong)).status_code == 401
+    return await _login(client, clock, code=wrong)
+
+
+async def test_each_new_lock_lasts_twice_as_long(guest, clock) -> None:
+    # Hitungan gagal tidak kembali ke 0 saat terkunci, jadi menebak tidak bisa berlanjut dengan laju tetap.
+    expected = [900, 1800, 3600, 7200, 14400, 28800, 57600, 86400, 86400]  # paling lama 24 jam
+    for seconds in expected:
+        locked = await _fail_until_locked(guest, clock)
+        assert (locked.status_code, locked.headers["Retry-After"]) == (429, str(seconds))
+        clock.advance(seconds=seconds)
+    assert locked.json()["error"]["message"] == "Terlalu banyak percobaan. Coba lagi dalam 24 jam."
+
+    # Login yang berhasil mengembalikan kunci berikutnya ke 15 menit.
+    assert (await _login(guest, clock)).status_code == 200
+    clock.advance(seconds=30)
+    assert (await _fail_until_locked(guest, clock)).headers["Retry-After"] == "900"
+
+
+def _manage_env(monkeypatch, api_db_url: str) -> None:
+    for name, value in {
+        "FINANCE_API_DATABASE_URL": api_db_url,
+        "FINANCE_API_OWNER_JID": "628111@s.whatsapp.net",
+        "FINANCE_API_OWNER_PHONE": OWNER_PHONE,
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+async def test_unlock_login_command(guest, clock, api_db_url, monkeypatch, capsys) -> None:
+    from whatsapp_platform.finance_api import manage
+
+    _manage_env(monkeypatch, api_db_url)
+    assert await manage.unlock_login(clock=clock) == 0
+    assert "tidak sedang terkunci" in capsys.readouterr().out
+
+    assert (await _fail_until_locked(guest, clock)).status_code == 429
+    clock.advance(minutes=15)
+    assert (await _fail_until_locked(guest, clock)).headers["Retry-After"] == "1800"
+    assert await manage.unlock_login(clock=clock) == 0
+    assert "Login dibuka" in capsys.readouterr().out
+    assert (await _login(guest, clock)).status_code == 200
+    clock.advance(seconds=30)
+    assert (await _fail_until_locked(guest, clock)).headers["Retry-After"] == "900", "hitungan ikut kembali ke 0"
+
+
 # ── Satu HP ──────────────────────────────────────────────────────────────────
 
 
@@ -243,6 +292,16 @@ async def test_signing_out_revokes_the_phone(guest, clock) -> None:
     assert (await guest.delete("/v1/auth/device", headers=_bearer(login["access_token"]))).status_code == 401
 
 
+async def test_an_older_access_token_cannot_sign_out(guest, clock) -> None:
+    login = (await _login(guest, clock)).json()
+    clock.advance(minutes=1)
+    await guest.post("/v1/auth/session", headers=_bearer(login["device_token"]))  # buka kunci lagi
+
+    response = await guest.delete("/v1/auth/device", headers=_bearer(login["access_token"]))
+    assert (response.status_code, response.json()["error"]["code"]) == (401, "session_expired")
+    assert (await guest.post("/v1/auth/session", headers=_bearer(login["device_token"]))).status_code == 200
+
+
 @pytest.mark.parametrize(
     ("method", "path"),
     [("POST", "/v1/auth/session"), ("DELETE", "/v1/auth/session"), ("DELETE", "/v1/auth/device")],
@@ -317,12 +376,7 @@ async def test_revoke_all_devices_command(guest, clock, api_db_url, monkeypatch,
     from whatsapp_platform.finance_api import manage
 
     login = (await _login(guest, clock)).json()
-    for name, value in {
-        "FINANCE_API_DATABASE_URL": api_db_url,
-        "FINANCE_API_OWNER_JID": "628111@s.whatsapp.net",
-        "FINANCE_API_OWNER_PHONE": OWNER_PHONE,
-    }.items():
-        monkeypatch.setenv(name, value)
+    _manage_env(monkeypatch, api_db_url)
 
     assert await manage.revoke_devices() == 0
     assert "1 HP dicabut" in capsys.readouterr().out

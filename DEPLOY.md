@@ -466,6 +466,15 @@ Jika Google Authenticator ikut hilang (dan tidak dicadangkan ke akun Google), ki
 keamanan, kode baru baru bisa diminta 24 jam kemudian dengan `!cashflow`, lalu pasang seperti langkah 5. Selama
 menunggu, authenticator lama tetap berlaku. Jika Anda tidak meminta penggantian itu, kirim `!cashflow batal`.
 
+### Login terkunci
+
+Setiap 5 kode salah mengunci login, mulai 15 menit dan dua kali lebih lama setiap kali sampai 24 jam. Jika Anda sendiri
+yang terkunci (atau orang lain mencoba-coba), buka saat itu juga:
+
+```bash
+docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage buka-kunci
+```
+
 ### Memperbarui dari versi token
 
 Versi sebelumnya memakai satu token. Setelah deploy versi ini, aplikasi lama tidak bisa masuk sampai diperbarui:

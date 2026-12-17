@@ -171,10 +171,11 @@ def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _no
     @app.exception_handler(LoginLockedError)
     async def login_locked(_: Request, exc: LoginLockedError) -> JSONResponse:
         minutes = -(-exc.retry_after_seconds // 60)
+        wait = f"{minutes} menit" if minutes < 60 else f"{-(-minutes // 60)} jam"
         return _error(
             429,
             "login_locked",
-            f"Terlalu banyak percobaan. Coba lagi dalam {minutes} menit.",
+            f"Terlalu banyak percobaan. Coba lagi dalam {wait}.",
             {"Retry-After": str(exc.retry_after_seconds)},
         )
 

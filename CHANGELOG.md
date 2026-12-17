@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `categories`.
 - **Login aplikasi Cashflow seperti aplikasi bank (BREAKING untuk API keuangan):** nomor WhatsApp + kode authenticator
   (TOTP) mengikat satu HP; setelah itu aplikasi membuka sesi lewat biometrik. Sesi berakhir setelah 5 menit diam atau
-  30 menit, login dikunci 15 menit setelah 5 kali salah, dan login di HP lain mencabut HP sebelumnya.
+  30 menit, login dikunci setelah 5 kali salah (15 menit, lalu dua kali lebih lama setiap kali sampai 24 jam; dibuka
+  dengan `manage buka-kunci`), dan login di HP lain mencabut HP sebelumnya.
   `FINANCE_API_TOKEN_SHA256` dan `scripts/finance_api_token.sh` dihapus; isi `FINANCE_API_OWNER_PHONE`, lalu jalankan
   ulang `setup_finance_reader.sh`. Langkahnya di DEPLOY.md bagian 9.
 - **Authenticator dipasang dari aplikasi, dibuktikan lewat WhatsApp:** kirim `!cashflow` ke bot untuk kode pemasangan
