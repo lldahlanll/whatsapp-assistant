@@ -243,6 +243,10 @@ class Container(IContainer):
         self.register(FinanceService, finance_service)
         self.register(FinanceToolExecutor, finance_tool_executor)
 
+        from whatsapp_platform.features.cashflow.pairing import CashflowPairingService
+
+        self.register(CashflowPairingService, CashflowPairingService(session_factory))
+
         # Composite executor combining all tool domains
         composite_executor = CompositeToolExecutor()
         composite_executor.register("finance", finance_tool_executor)

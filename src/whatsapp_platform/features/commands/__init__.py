@@ -63,6 +63,11 @@ class CommandsFeature(IFeatureModule):
         finance_service = container.resolve(FinanceService)
         router.register(FinanceCommandHandler(finance_service))
 
+        from whatsapp_platform.features.cashflow.pairing import CashflowPairingService
+        from whatsapp_platform.features.commands.handlers.cashflow import CashflowCommandHandler
+
+        router.register(CashflowCommandHandler(container.resolve(CashflowPairingService)))
+
         if settings.scheduler_enabled:
             from whatsapp_platform.features.commands.handlers.reminder import ReminderCommandHandler
             from whatsapp_platform.features.scheduler.service import SchedulerService
