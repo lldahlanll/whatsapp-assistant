@@ -32,6 +32,7 @@ SESSION_MAX = timedelta(minutes=30)
 DEVICE_UNUSED_LIMIT = timedelta(days=90)
 MAX_FAILED_LOGINS = 5
 LOCK_DURATION = timedelta(minutes=15)
+MAX_LOCK_DURATION = timedelta(hours=24)
 DEFAULT_REGION = "ID"
 _STATE_ID = 1
 
@@ -66,6 +67,11 @@ class LoginGrant:
     device_id: str
     device_token: str
     session: SessionGrant
+
+
+def lock_duration(lock_number: int) -> timedelta:
+    """Kunci ke-1 15 menit, lalu dua kali lipat setiap kali, paling lama 24 jam."""
+    return min(LOCK_DURATION * 2 ** min(lock_number - 1, 16), MAX_LOCK_DURATION)
 
 
 def normalize_phone(raw: str) -> str | None:
@@ -127,10 +133,13 @@ class FinanceApiAuth:
                     state.failed_attempts, state.locked_until, state.last_totp_step = 0, None, step
                     grant = await self._bind_device(db, device_name, now)
                 else:
+                    # Hitungan baru kembali ke 0 setelah login berhasil (atau `manage buka-kunci`), jadi
+                    # setiap kunci berikutnya dua kali lebih lama dan menebak tidak bisa terus dengan laju tetap.
                     state.failed_attempts += 1
-                    if state.failed_attempts >= MAX_FAILED_LOGINS:
-                        state.failed_attempts, state.locked_until = 0, now + LOCK_DURATION
-                        failure = LoginLockedError(LOCK_DURATION)
+                    if state.failed_attempts % MAX_FAILED_LOGINS == 0:
+                        duration = lock_duration(state.failed_attempts // MAX_FAILED_LOGINS)
+                        state.locked_until = now + duration
+                        failure = LoginLockedError(duration)
                     else:
                         failure = InvalidCredentialsError()
         # Kegagalan dilaporkan setelah commit, supaya hitungan percobaan tetap tersimpan.
@@ -139,6 +148,17 @@ class FinanceApiAuth:
             raise failure
         logger.info("Finance API login", outcome="success", device_id=grant.device_id)
         return grant
+
+    async def unlock_login(self) -> bool:
+        """Buka kunci login dan kembalikan hitungan gagal ke 0. True jika tadinya terkunci."""
+        now = self._clock()
+        async with self._sessions() as db, db.begin():
+            await _writable(db)
+            state = await self._lock_state(db)
+            was_locked = state.locked_until is not None and state.locked_until > now
+            state.failed_attempts, state.locked_until = 0, None
+        logger.info("Finance API login unlocked", was_locked=was_locked)
+        return was_locked
 
     async def _lock_state(self, db: AsyncSession) -> FinanceApiLoginStateModel:
         await db.execute(
@@ -239,14 +259,28 @@ class FinanceApiAuth:
                 row[0].ended_at = now
 
     async def revoke_device(self, access_token: str) -> None:
-        """Keluar: cabut HP pemilik token ini beserta semua sesinya."""
+        """Keluar: cabut HP pemilik token ini beserta semua sesinya.
+
+        Sesi terakhir HP itu boleh sudah habis, tetapi token dari sesi yang lebih lama ditolak, supaya
+        token lama yang bocor tidak bisa mengeluarkan HP pemilik.
+        """
         now = self._clock()
         async with self._sessions() as db, db.begin():
             await _writable(db)
             row = await self._session_with_device(db, access_token)
             if row is None or row[1].revoked_at is not None:
                 raise UnauthorizedError
-            await self._revoke_devices(db, now, row[1].id)
+            session, device = row
+            newer = await db.scalar(
+                select(FinanceApiSessionModel.id)
+                .where(FinanceApiSessionModel.device_id == device.id)
+                .where(FinanceApiSessionModel.created_at > session.created_at)
+                .limit(1)
+            )
+            if newer is None:
+                await self._revoke_devices(db, now, device.id)
+        if newer is not None:
+            raise SessionExpiredError
         logger.info("Finance API device revoked", device_id=row[1].id)
 
     async def revoke_all(self) -> int:

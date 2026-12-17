@@ -40,7 +40,7 @@ Semua jawaban tetap `{"error": {"code", "message"}}` untuk galat dan `Cache-Cont
 | `POST /v1/auth/login` `{phone, code, device_name?}` | - | Ikat HP ini, cabut HP lain, buka sesi. `{device_token, access_token, session}` |
 | `POST /v1/auth/session` | `Bearer <token perangkat>` | Sesi baru. `{access_token, session}` |
 | `DELETE /v1/auth/session` | `Bearer <token akses>` | Tutup sesi (kunci aplikasi). 204 |
-| `DELETE /v1/auth/device` | `Bearer <token akses>` | Keluar: cabut HP ini dan sesinya. 204 |
+| `DELETE /v1/auth/device` | `Bearer <token akses>` | Keluar: cabut HP ini dan sesinya. 204. Hanya token dari sesi terakhir HP itu (boleh sudah habis); token yang lebih lama dijawab `session_expired` |
 | `GET /v1/summary`, `/v1/transactions`, `/v1/filters` | `Bearer <token akses>` | Seperti sebelumnya; setiap permintaan memperpanjang batas 5 menit |
 | `GET /health` | - | Tidak berubah |
 
@@ -62,8 +62,12 @@ nomor pemilik tidak bisa ditebak. Saat terkunci: `429 login_locked` dengan `Retr
 - TOTP standar (RFC 6238): SHA-1, 6 digit, 30 detik. Cocok dengan Google Authenticator, Authy, dan sejenisnya.
 - Kode dari satu langkah sebelum dan sesudahnya juga diterima, untuk jam HP yang sedikit meleset.
 - Kode yang sudah pernah dipakai ditolak (langkah waktu terakhir disimpan), jadi kode yang terintip tidak bisa diulang.
-- **Penguncian:** 5 kali salah berturut-turut mengunci login 15 menit. Kode 6 digit bisa ditebak, berbeda dengan token
-  256 bit. Konsekuensinya orang lain bisa membuat pemilik menunggu 15 menit; itu diterima, sama seperti bank.
+- **Penguncian:** setiap 5 kali salah mengunci login: 15 menit, lalu dua kali lebih lama setiap kali (30 menit, 1 jam,
+  ...) sampai paling lama 24 jam. Hitungan baru kembali ke 0 setelah login berhasil. Kode 6 digit bisa ditebak, berbeda
+  dengan token 256 bit; kunci yang tetap 15 menit masih memberi sekitar 480 tebakan sehari tanpa akhir, sedangkan
+  dengan kunci yang memanjang hanya sekitar 5 sehari. Konsekuensinya orang lain bisa membuat login terkunci lama, juga
+  dengan nomor yang salah. Karena itu pemilik bisa membukanya kapan saja dari server:
+  `docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage buka-kunci`.
 - Nomor diterima dalam bentuk `0812…`, `+62812…`, atau `62812…`, lalu dibandingkan dengan `FINANCE_API_OWNER_PHONE`.
 
 Rahasia authenticator dibuat oleh `python -m whatsapp_platform.finance_api.manage authenticator`, yang menampilkan QR di

@@ -473,6 +473,15 @@ ganti `FINANCE_API_TOTP_SECRET`, lalu buat ulang container:
 docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
 ```
 
+### Login terkunci
+
+Setiap 5 kode salah mengunci login, mulai 15 menit dan dua kali lebih lama setiap kali sampai 24 jam. Jika Anda sendiri
+yang terkunci (atau orang lain mencoba-coba), buka saat itu juga:
+
+```bash
+docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage buka-kunci
+```
+
 ### Memperbarui dari versi token
 
 Versi sebelumnya memakai satu token. Setelah deploy versi ini, aplikasi lama tidak bisa masuk sampai diperbarui:
