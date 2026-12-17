@@ -6,28 +6,32 @@ WhatsApp. Dipakai satu orang.
 **Cara pakai:** jalankan Claude Code di folder kosong di Mac, kirim **Prompt 0** dulu, lalu prompt berikutnya satu per
 satu. Setelah tiap prompt, jalankan aplikasinya (`flutter run`) dan cek hasilnya sebelum lanjut.
 
-**Jangan pernah menempel token ke prompt.** Token dimasukkan lewat layar aplikasi.
+**Jangan pernah menempel nomor HP, kode authenticator, atau token ke prompt.** Semuanya dimasukkan lewat layar aplikasi.
+
+**Sudah membuat Prompt 0 versi lama (layar token)?** Server tidak lagi menerima token tunggal. Lanjutkan saja dengan
+**Prompt 0b**: prompt itu mengganti layar token dengan login nomor + authenticator dan kunci biometrik.
 
 ## Peta fitur dan API
 
 | # | Fitur | Layar | API | Status API |
 |---|---|---|---|---|
-| 0 | Fondasi: project, klien API, token | Masuk | `GET /health`, `GET /v1/summary` | Siap |
+| 0 | Fondasi: project, model, klien API | - | `GET /health` | Siap |
+| 0b | Login nomor + authenticator, kunci biometrik | Masuk, Kunci | `/v1/auth/login`, `/v1/auth/session`, `/v1/auth/device` | Siap |
 | 1 | Saldo total dan per rekening | Beranda | `/v1/summary` → `balance` | Siap |
 | 2 | Cashflow bulanan dan pemilih bulan | Beranda | `/v1/summary?month=YYYY-MM` → `cashflow` | Siap |
 | 3 | Grafik tren 6 bulan | Beranda | `/v1/summary` → `trend` | Siap |
 | 4 | Pengeluaran per kategori | Beranda | `/v1/summary` → `categories` | Siap |
-| 4b | Pemasukan per kategori | Beranda | `/v1/summary` → `income_categories` | **Belum, menunggu update server** |
+| 4b | Pemasukan per kategori | Beranda | `/v1/summary` → `income_categories` | Siap |
 | 5 | Progres budget | Beranda | `/v1/summary` → `budgets` | Siap |
 | 6 | Transaksi terbaru | Beranda | `/v1/summary` → `recent_transactions` | Siap |
 | 7 | Riwayat transaksi (gulir tanpa akhir) | Transaksi | `GET /v1/transactions` | Siap |
 | 8 | Saringan dan pencarian | Transaksi | `/v1/transactions?...` + `GET /v1/filters` | Siap |
 | 9 | Ketuk kategori/rekening → transaksinya | Beranda → Transaksi | `/v1/transactions?category_id=` / `account_id=` | Siap |
-| 10 | Pengaturan dan penanganan galat | Pengaturan | semua | Siap |
+| 10 | Pengaturan, keluar, dan penanganan galat | Pengaturan | semua | Siap |
 
 ---
 
-## Prompt 0: Fondasi project, kontrak API, dan layar token
+## Prompt 0: Fondasi project dan kontrak API
 
 ```
 Buat aplikasi Flutter baru bernama "cashflow" (Android dan iOS) untuk melihat data keuangan pribadi dari API saya.
@@ -37,21 +41,23 @@ Pilihan teknis (boleh disesuaikan kalau ada alasan kuat):
 - Flutter stabil terbaru, Material 3, tema terang dan gelap mengikuti sistem.
 - State: flutter_riverpod. Navigasi: go_router. HTTP: dio. Grafik: fl_chart.
 - Format angka dan tanggal: intl dengan locale id_ID.
-- Token disimpan di flutter_secure_storage (Keychain/Keystore), tidak pernah di SharedPreferences, log, atau kode.
+- Rahasia login (dibangun di Prompt 0b) hanya di Keychain/Keystore atau di memori, tidak pernah di SharedPreferences,
+  log, atau kode.
 - Struktur folder per fitur: lib/core (api, format, theme), lib/features/<fitur>/{data,ui}.
 - Android: pastikan izin INTERNET ada di AndroidManifest utama (bukan hanya debug).
 
 KONTRAK API
 Base URL: https://assistant.ephinu.my.id
-- Semua endpoint GET dan membalas JSON.
-- Semua endpoint selain /health butuh header: Authorization: Bearer <token>
+- Endpoint data semuanya GET dan membalas JSON. Endpoint login (/v1/auth/...) dijelaskan di Prompt 0b.
+- Semua endpoint selain /health dan POST /v1/auth/login butuh header: Authorization: Bearer <token akses>
 - Uang SELALU berupa string dengan 2 desimal, contoh "12450000.00". Jangan parse ke double. Parse ke
   Decimal (paket `decimal`) atau ke int rupiah dengan membuang ".00". Tampilkan sebagai "Rp12.450.000".
 - Waktu: ISO 8601 dengan offset WIB, contoh "2026-12-14T08:10:00+07:00". Tampilkan dalam WIB apa adanya,
   jangan dikonversi ke zona waktu HP.
 - Bulan: string "YYYY-MM".
 - Galat selalu berbentuk: {"error": {"code": "...", "message": "..."}} dengan message berbahasa Indonesia.
-  - 401 code "unauthorized": token salah atau tidak ada.
+  - 401 code "session_expired": sesi habis (5 menit diam atau 30 menit). Buka kunci dengan biometrik lagi.
+  - 401 code "unauthorized": tidak ada token, token tidak dikenal, atau HP sudah dicabut. Login ulang.
   - 422 code "invalid_parameter": parameter salah.
   - 503 code "database_unavailable": coba lagi nanti.
   - 500 code "internal_error".
@@ -101,20 +107,79 @@ Endpoint:
 
 YANG DIBANGUN DI PROMPT INI
 1. Project, dependensi, tema, router, dan model Dart untuk SEMUA bentuk JSON di atas (fromJson null-safe).
-2. ApiClient (dio) dengan base URL di atas, timeout 15 detik, header Bearer dari secure storage, dan pemetaan galat
-   ke satu kelas ApiException(code, message, statusCode). Galat jaringan → pesan "Tidak bisa terhubung ke server."
+2. ApiClient (dio) dengan base URL di atas, timeout 15 detik, dan pemetaan galat ke satu kelas
+   ApiException(code, message, statusCode). Galat jaringan → pesan "Tidak bisa terhubung ke server."
+   Header Bearer diambil dari satu antarmuka AccessTokenProvider; isinya dibangun di Prompt 0b.
 3. Helper format: formatRupiah(String) → "Rp12.450.000" (negatif "-Rp25.000"), versi ringkas "12,4 jt" untuk
    grafik, formatTanggal → "14 Des 2026, 08.10", namaBulan("2026-12") → "Desember 2026".
-4. Layar "Masuk": satu kolom token (disembunyikan, ada tombol lihat), tombol "Simpan". Saat simpan, panggil
-   /v1/summary: 200 → simpan token dan buka Beranda; 401 → "Token salah"; lainnya → tampilkan message dari server.
-5. Saat aplikasi dibuka: ada token → Beranda; tidak ada → Masuk. Jika ada panggilan mana pun yang dapat 401,
-   hapus token dan kembali ke Masuk dengan pesan "Token tidak berlaku lagi."
-6. Kerangka navigasi bawah: Beranda, Transaksi, Pengaturan (isi Beranda dan Transaksi cukup placeholder dulu).
-7. Unit test untuk parsing model (pakai contoh JSON di atas) dan untuk formatRupiah.
+4. Kerangka navigasi bawah: Beranda, Transaksi, Pengaturan (isi Beranda dan Transaksi cukup placeholder dulu).
+   Layar Masuk dan Kunci dibangun di Prompt 0b; untuk sekarang aplikasi langsung membuka Beranda.
+5. Unit test untuk parsing model (pakai contoh JSON di atas) dan untuk formatRupiah.
 Jalankan `flutter analyze` dan `flutter test` sampai bersih.
 ```
 
 ---
+
+## Prompt 0b: Login nomor + authenticator dan kunci biometrik
+
+```
+Bangun cara masuk seperti aplikasi bank. Jika ada layar token dari versi sebelumnya, hapus layar itu, hapus token
+lama dari secure storage saat aplikasi pertama kali dibuka, dan hapus semua kodenya.
+
+Cara kerjanya:
+- Masuk pertama kali: nomor WhatsApp pemilik + kode 6 digit dari aplikasi authenticator (Google Authenticator dsb.).
+  Server mengikat HP ini dan memberi token perangkat. Login di HP lain mencabut HP ini.
+- Setelah itu cukup sidik jari atau Face ID: token perangkat ditukar dengan token akses untuk satu sesi.
+- Sesi berakhir setelah 5 menit tanpa aktivitas atau 30 menit sejak dibuka; lalu cukup biometrik lagi.
+
+API (base URL sama, galat tetap {"error": {"code", "message"}}):
+1. POST /v1/auth/login  body {"phone": "081234567890", "code": "123456", "device_name": "iPhone 15"}
+   - phone boleh "0812…", "+62812…", atau "62812…". code tepat 6 digit angka. device_name opsional, maks 60 karakter.
+   - 200 → {"device_token": "...", "access_token": "...",
+            "session": {"idle_timeout_seconds": 300, "expires_at": "2026-12-17T10:30:00+07:00"}}
+   - 401 "invalid_credentials": "Nomor atau kode salah." (nomor salah dan kode salah sengaja tidak dibedakan)
+   - 429 "login_locked" dengan header Retry-After (detik). Setiap 5 kode salah mengunci login, mulai 15 menit dan
+     makin lama sampai 24 jam. Tampilkan message dari server.
+   - 422 "invalid_parameter": bentuk isian salah.
+2. POST /v1/auth/session  header Authorization: Bearer <device_token>
+   - 200 → {"access_token": "...", "session": {...}}. Membuka sesi baru menutup sesi sebelumnya.
+   - 401 "unauthorized" → HP sudah dicabut atau 90 hari tidak dipakai: hapus token perangkat, ke layar Masuk.
+3. DELETE /v1/auth/session  Bearer <access_token> → 204. Mengunci aplikasi; HP tetap terikat.
+4. DELETE /v1/auth/device  Bearer <access_token> → 204. Keluar: HP ini dicabut.
+   Hanya token akses dari sesi terakhir yang diterima. Jika dijawab 401 "session_expired", buka sesi dulu lalu ulangi.
+5. Endpoint data (/v1/summary, /v1/transactions, /v1/filters) memakai Bearer <access_token>. Setiap permintaan
+   memperpanjang batas 5 menit.
+   - 401 "session_expired" → minta biometrik, POST /v1/auth/session, ulangi permintaan itu sekali.
+   - 401 "unauthorized" → hapus token perangkat, ke layar Masuk dengan pesan dari server.
+
+YANG DIBANGUN
+1. Penyimpanan: token perangkat di Keychain/Keystore dengan kunci yang hanya terbuka lewat biometrik dan menjadi tidak
+   berlaku saat sidik jari atau wajah baru didaftarkan:
+   - iOS: access control biometryCurrentSet.
+   - Android: setUserAuthenticationRequired(true) + setInvalidatedByBiometricEnrollment(true).
+   Pakai paket yang benar-benar mendukung ini (mis. biometric_storage, atau local_auth + flutter_secure_storage bila
+   versinya mendukung) dan jelaskan pilihannya. Token akses HANYA di memori, tidak pernah ditulis ke disk.
+   Tambahkan izin yang dibutuhkan (NSFaceIDUsageDescription di iOS, USE_BIOMETRIC di Android, FlutterFragmentActivity).
+2. Layar Masuk: kolom nomor HP (keyboard angka), kolom kode 6 digit (keyboard angka, autofill kode sekali pakai),
+   tombol "Masuk". device_name diisi nama model HP. Saat 429, nonaktifkan tombol dengan hitung mundur dari
+   Retry-After. Setelah berhasil, minta biometrik sekali untuk menyimpan token perangkat, lalu buka Beranda.
+3. Layar Kunci: muncul saat aplikasi dibuka dan token perangkat ada. Langsung minta biometrik. Berhasil →
+   POST /v1/auth/session → kembali ke layar terakhir. Batal atau gagal → tombol "Coba lagi" dan "Masuk dengan nomor
+   dan kode". Kunci tidak berlaku lagi (biometrik HP berubah) → hapus token perangkat, ke layar Masuk.
+4. AuthController (Riverpod) dengan status: belum masuk, terkunci, terbuka. Ia mengisi AccessTokenProvider dari
+   Prompt 0. ApiClient menangani 401 seperti aturan di atas. Beberapa permintaan yang sama-sama dapat
+   session_expired hanya memicu SATU permintaan biometrik, lalu semuanya diulang sekali.
+5. Kunci otomatis (DELETE /v1/auth/session, abaikan galatnya, lalu layar Kunci):
+   - segera saat aplikasi pindah ke latar belakang,
+   - setelah 5 menit tanpa sentuhan,
+   - saat waktu expires_at tercapai.
+   Samarkan isi layar di app switcher.
+6. Router: belum masuk → Masuk; terkunci → Kunci; terbuka → Beranda dan seterusnya.
+7. Jangan pernah mencetak nomor, kode, atau token ke log, termasuk log dio.
+8. Tes dengan API palsu: login berhasil, 401 dan 429; session_expired memicu satu buka kunci lalu satu kali coba
+   ulang; unauthorized kembali ke layar Masuk; kunci otomatis setelah 5 menit diam.
+Jalankan `flutter analyze` dan `flutter test` sampai bersih.
+```
 
 ## Prompt 1: Beranda, kartu saldo
 
@@ -161,11 +226,10 @@ Di Beranda tambahkan kartu "Tren 6 bulan". Data: /v1/summary → trend (6 item, 
 Di Beranda tambahkan kartu "Per kategori" dengan dua tab: "Pengeluaran" dan "Pemasukan".
 Data:
 - Pengeluaran: /v1/summary → categories (sudah tersedia).
-- Pemasukan: /v1/summary → income_categories. FIELD INI BELUM ADA di server dan akan ditambahkan dengan bentuk yang
-  sama persis dengan categories: [{"id": "uuid|null", "name": "...", "icon": "...|null", "total": "0.00", "count": 0}].
-  Tambahkan field opsional incomeCategories ke model Summary (null/tidak ada → list kosong). Selama field belum
-  dikirim server, tab Pemasukan menampilkan "Data pemasukan per kategori belum tersedia di server."
-  Bedakan "field tidak ada" (server belum diperbarui) dengan "list kosong" (belum ada pemasukan bulan ini).
+- Pemasukan: /v1/summary → income_categories, bentuknya sama persis dengan categories:
+  [{"id": "uuid|null", "name": "...", "icon": "...|null", "total": "0.00", "count": 0}], berisi kategori PEMASUKAN
+  bulan itu, urut dari total terbesar. Totalnya sama dengan cashflow.income. Tambahkan ke model Summary
+  (tidak ada → list kosong). List kosong: "Belum ada pemasukan bulan ini."
 Tampilan tiap tab:
 - Diagram donat di atas (maks 6 irisan; sisanya digabung "Lainnya"), lalu daftar semua kategori: ikon, nama,
   jumlah transaksi, total, dan persentase dari total tab itu, dengan bar horizontal.
@@ -249,30 +313,21 @@ Tambahkan tes widget untuk minimal dua rute di atas (cek parameter yang dikirim 
 ```
 Bangun layar Pengaturan dan rapikan penanganan galat.
 - Pengaturan: status server (panggil GET /health: "Server normal" / "Database tidak bisa dibaca" / "Tidak bisa
-  terhubung"), tombol "Ganti token" (kembali ke layar Masuk), tombol "Keluar" (hapus token, konfirmasi dulu),
-  versi aplikasi.
+  terhubung"), tombol "Kunci sekarang" (DELETE /v1/auth/session lalu layar Kunci), tombol "Keluar dari HP ini"
+  (konfirmasi dulu; DELETE /v1/auth/device, lalu hapus token perangkat dan ke layar Masuk walaupun server tidak bisa
+  dihubungi), dan versi aplikasi.
 - Opsi "Sembunyikan nominal": semua angka rupiah tampil "Rp•••••" sampai disentuh; tersimpan di preferensi.
 - Semua layar: 503 → "Data sedang tidak bisa dibaca. Coba lagi sebentar lagi." dengan tombol coba lagi;
-  tanpa jaringan → "Tidak bisa terhubung ke server."; 401 → kembali ke Masuk (sudah di Prompt 0).
-- Saat aplikasi kembali ke depan setelah lebih dari 5 menit di latar belakang, muat ulang Beranda otomatis.
-- Jangan pernah mencetak token atau nominal ke log.
+  tanpa jaringan → "Tidak bisa terhubung ke server."; 401 → seperti di Prompt 0b.
+- Setelah aplikasi dibuka kuncinya, muat ulang Beranda bila data terakhir lebih dari 5 menit.
+- Jangan pernah mencetak nomor, kode, token, atau nominal ke log.
 - Akhiri dengan `flutter analyze`, `flutter test`, lalu build rilis: `flutter build apk --release` dan/atau
   `flutter build ios --release`, dan jelaskan cara memasangnya ke HP saya.
 ```
 
 ---
 
-## Perubahan di server (repo `whatsapp-assistant`, bukan di Mac)
+## Perubahan di server
 
-Dibutuhkan untuk fitur 4b. Kerjakan di repo bot.
-
-```
-Di finance API (src/whatsapp_platform/finance_api), tambahkan field `income_categories` ke respons GET /v1/summary,
-bentuknya sama dengan `categories` (CategoryTotal), berisi kategori PEMASUKAN bulan yang diminta, urut dari total
-terbesar, dengan aturan pengecualian yang sama (transaksi dibatalkan dan pembaliknya tidak dihitung).
-- Ubah SQLAlchemyFinanceRepository.get_category_summary agar menerima jenis transaksi (default expense supaya bot tidak
-  berubah), dan pakai untuk income.
-- Field baru ini menambah, bukan mengubah, jadi tetap /v1. Perbarui desain API (bagian 5.1).
-- Tes: total income_categories = cashflow.income untuk data yang sama, termasuk pemasukan tanpa kategori (id null).
-- Deploy finance-api saja; bot tidak perlu di-restart.
-```
+Tidak ada yang tertunda. `income_categories` (fitur 4b) dan login nomor + authenticator (Prompt 0b) sudah ada di
+server; langkah pemasangannya di DEPLOY.md bagian 9.
