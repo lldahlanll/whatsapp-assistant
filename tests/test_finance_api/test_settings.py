@@ -6,8 +6,9 @@ from whatsapp_platform.finance_api.settings import load_settings
 
 VALID = {
     "FINANCE_API_DATABASE_URL": "postgresql+asyncpg://finance_reader:Rahasia123@db:5432/whatsapp",
-    "FINANCE_API_TOKEN_SHA256": "ab" * 32,
     "FINANCE_API_OWNER_JID": "6281234567890@s.whatsapp.net",
+    "FINANCE_API_OWNER_PHONE": "6281234567890",
+    "FINANCE_API_TOTP_SECRET": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
 }
 
 
@@ -24,7 +25,9 @@ def test_valid_settings(env) -> None:
     env()
     settings = load_settings()
     assert settings.owner_jid == VALID["FINANCE_API_OWNER_JID"]
+    assert len(settings.totp_key) == 20
     assert "Rahasia123" not in repr(settings)
+    assert "JBSWY3DP" not in repr(settings)
 
 
 @pytest.mark.parametrize(
@@ -34,8 +37,12 @@ def test_valid_settings(env) -> None:
         ("FINANCE_API_DATABASE_URL", "postgresql+asyncpg://whatsapp_app:Rahasia123@db:5432/whatsapp"),
         ("FINANCE_API_DATABASE_URL", "sqlite+aiosqlite:///Rahasia123.db"),
         ("FINANCE_API_DATABASE_URL", "Rahasia123"),
-        ("FINANCE_API_TOKEN_SHA256", ""),
-        ("FINANCE_API_TOKEN_SHA256", "Rahasia123"),
+        ("FINANCE_API_OWNER_PHONE", ""),
+        ("FINANCE_API_OWNER_PHONE", "081234567890"),
+        ("FINANCE_API_OWNER_PHONE", "+6281234567890"),
+        ("FINANCE_API_TOTP_SECRET", ""),
+        ("FINANCE_API_TOTP_SECRET", "Rahasia123"),
+        ("FINANCE_API_TOTP_SECRET", "JBSWY3DP"),
         ("FINANCE_API_OWNER_JID", ""),
         ("FINANCE_API_OWNER_JID", "081234567890"),
     ],

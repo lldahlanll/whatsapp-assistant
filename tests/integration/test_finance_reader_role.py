@@ -1,9 +1,5 @@
-"""Akun finance_reader dan skrip token: API hanya bisa membaca empat tabel finance."""
+"""Akun finance_reader: data keuangan hanya bisa dibaca; hanya tabel login aplikasi yang bisa ditulis."""
 
-import hashlib
-import os
-import re
-import subprocess
 from pathlib import Path
 
 import asyncpg
@@ -12,8 +8,8 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.pg import reader_url, run_sql, setup_finance_reader
 
-SCRIPTS = Path(__file__).parents[2] / "scripts"
 FINANCE_TABLES = ("finance_accounts", "finance_categories", "finance_transactions", "finance_budgets")
+LOGIN_TABLES = ("finance_api_devices", "finance_api_sessions", "finance_api_login_state")
 
 
 async def test_reader_can_only_read_finance_tables(pg_url: str, tmp_path: Path) -> None:
@@ -25,7 +21,7 @@ async def test_reader_can_only_read_finance_tables(pg_url: str, tmp_path: Path) 
     everything = await run_sql(
         pg_url, "SELECT string_agg(tablename, ',') FROM pg_tables WHERE schemaname = 'public'"
     )
-    others = set(everything.split(",")) - set(FINANCE_TABLES)
+    others = set(everything.split(",")) - set(FINANCE_TABLES) - set(LOGIN_TABLES)
     assert {"whatsapp_messages", "ai_user_memory", "finance_audit_log"} <= others
     for table in others:
         with pytest.raises(DBAPIError, match="permission denied"):
@@ -79,7 +75,10 @@ async def test_rerun_removes_extra_privileges(pg_url: str, tmp_path: Path) -> No
         "SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name) "
         "FROM information_schema.role_table_grants WHERE grantee = 'finance_reader'",
     )
-    assert granted == ",".join(f"{t}:SELECT" for t in sorted(FINANCE_TABLES))
+    expected = [f"{t}:SELECT" for t in FINANCE_TABLES] + [
+        f"{t}:{p}" for t in LOGIN_TABLES for p in ("INSERT", "SELECT", "UPDATE")
+    ]
+    assert sorted(granted.split(",")) == sorted(expected)
 
 
 @pytest.mark.parametrize("password", ["", "ISI_PASSWORD", "pendek", "ada'kutip" + "a" * 40])
@@ -97,16 +96,22 @@ def test_missing_env_file_is_explained(pg_url: str, tmp_path: Path) -> None:
     assert ".env.finance-api" in result.stderr
 
 
-def test_token_script_prints_matching_hash() -> None:
-    def run() -> tuple[str, str]:
-        out = subprocess.run(  # noqa: S603
-            ["bash", str(SCRIPTS / "finance_api_token.sh")],  # noqa: S607
-            env=os.environ, capture_output=True, text=True, check=True,
-        ).stdout
-        [digest] = re.findall(r"^FINANCE_API_TOKEN_SHA256=([0-9a-f]{64})$", out, re.M)
-        [token] = re.findall(r"^([0-9a-f]{64})$", out, re.M)
-        return token, digest
-
-    token, digest = run()
-    assert digest == hashlib.sha256(token.encode()).hexdigest()
-    assert run()[0] != token
+async def test_login_tables_are_writable_only_in_an_explicit_write_transaction(pg_url: str, tmp_path: Path) -> None:
+    setup_finance_reader(pg_url, tmp_path)
+    url = reader_url(pg_url)
+    insert = "INSERT INTO finance_api_login_state (id, failed_attempts) VALUES (1, 0)"
+    with pytest.raises(DBAPIError, match="read-only transaction"):
+        await run_sql(url, insert)
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        async with conn.transaction():
+            await conn.execute("SET TRANSACTION READ WRITE")
+            await conn.execute(insert)
+            await conn.execute("UPDATE finance_api_login_state SET failed_attempts = 1")
+        for sql in ("DELETE FROM finance_api_login_state", "TRUNCATE finance_api_devices"):
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with conn.transaction():
+                    await conn.execute("SET TRANSACTION READ WRITE")
+                    await conn.execute(sql)
+    finally:
+        await conn.close()

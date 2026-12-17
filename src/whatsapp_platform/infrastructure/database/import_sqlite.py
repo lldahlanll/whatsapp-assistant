@@ -43,6 +43,8 @@ AI_TABLES = {
     "ai_chat_context": "chat_context",
     "ai_user_memory": "user_memory",
 }
+# Tabel yang lahir setelah pindah ke PostgreSQL: tidak ada di SQLite, dan mulai kosong.
+POSTGRES_ONLY_TABLES = frozenset({"finance_api_devices", "finance_api_sessions", "finance_api_login_state"})
 _CENT = Decimal("0.01")
 # SQLite menyimpan uang sebagai REAL; selisih sekecil ini hanya derau pembulatan, bukan nominal.
 _FLOAT_NOISE = Decimal("0.001")
@@ -145,12 +147,16 @@ def _read_source(conn: sqlite3.Connection, source_name: str, table: Table) -> Ro
     return rows
 
 
+def _imported_tables() -> list[Table]:
+    return [table for table in Base.metadata.sorted_tables if table.name not in POSTGRES_ONLY_TABLES]
+
+
 def _read_sources(session_db: Path, ai_db: Path) -> dict[str, Rows]:
     with closing(_open_source(session_db)) as session_conn, closing(_open_source(ai_db)) as ai_conn:
         try:
             _check_revision(session_conn, session_db)
             result: dict[str, Rows] = {}
-            for table in Base.metadata.sorted_tables:
+            for table in _imported_tables():
                 ai_name = AI_TABLES.get(table.name)
                 conn = ai_conn if ai_name else session_conn
                 result[table.name] = _read_source(conn, ai_name or table.name, table)
@@ -207,7 +213,7 @@ async def import_sqlite(
     ``dry_run`` menjalankan semua langkah termasuk pemeriksaan, lalu membatalkan transaksinya.
     """
     source = _read_sources(session_db, ai_db)
-    tables = Base.metadata.sorted_tables
+    tables = _imported_tables()
     engine, _ = create_engine_and_session_factory(database_url)
     step = "menyiapkan database tujuan"
     try:

@@ -1,19 +1,17 @@
-"""Aplikasi FastAPI untuk API keuangan (hanya GET, satu pemilik, satu token)."""
+"""Aplikasi FastAPI untuk API keuangan: data hanya dibaca, satu pemilik, login seperti aplikasi bank."""
 
 import asyncio
 import base64
-import hashlib
-import secrets
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import asyncpg  # type: ignore[import-untyped]
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
@@ -22,6 +20,13 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
 from whatsapp_platform.domain.entities.finance import FinanceTransaction, TransactionType
+from whatsapp_platform.finance_api.auth import (
+    FinanceApiAuth,
+    InvalidCredentialsError,
+    LoginLockedError,
+    SessionExpiredError,
+    UnauthorizedError,
+)
 from whatsapp_platform.finance_api.schemas import (
     AccountOption,
     Balance,
@@ -31,6 +36,9 @@ from whatsapp_platform.finance_api.schemas import (
     CategoryTotal,
     Filters,
     Health,
+    LoginRequest,
+    LoginResponse,
+    SessionResponse,
     Summary,
     Transaction,
     TransactionPage,
@@ -49,10 +57,11 @@ HEALTH_TIMEOUT_SECONDS = 5
 RECENT_TRANSACTIONS = 10
 
 _HTTP_ERRORS = {
-    401: ("unauthorized", "Token tidak ada atau salah."),
     404: ("not_found", "Alamat tidak ditemukan."),
-    405: ("method_not_allowed", "API ini hanya bisa dibaca."),
+    405: ("method_not_allowed", "Metode ini tidak didukung."),
 }
+_UNAUTHORIZED = ("unauthorized", "Silakan masuk lagi dengan nomor dan kode authenticator.")
+_SESSION_EXPIRED = ("session_expired", "Sesi berakhir. Buka kunci aplikasi lagi.")
 
 # [0-9], bukan \d: \d juga menerima angka dari aksara lain.
 Month = Annotated[str | None, Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
@@ -102,10 +111,22 @@ def _parse_month(month: str | None) -> tuple[int, int]:
     return int(month[:4]), int(month[5:])
 
 
-def create_app(settings: FinanceApiSettings) -> FastAPI:
+def _bearer(authorization: str) -> str:
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise UnauthorizedError
+    return token
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _now) -> FastAPI:
     """Aplikasi siap pakai. Koneksi database baru dibuka saat pertama dipakai, jadi boleh menyala duluan."""
     engine, session_factory = create_engine_and_session_factory(settings.database_url.get_secret_value())
     repo = SQLAlchemyFinanceRepository(session_factory)
+    auth = FinanceApiAuth(session_factory, settings.owner_phone, settings.totp_key, clock)
     owner = settings.owner_jid
 
     @asynccontextmanager
@@ -116,21 +137,38 @@ def create_app(settings: FinanceApiSettings) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=lifespan)
     app.state.engine = engine
 
-    async def require_token(authorization: Annotated[str, Header()] = "") -> None:
-        scheme, _, token = authorization.partition(" ")
-        digest = hashlib.sha256(token.encode()).hexdigest()
-        if scheme.lower() != "bearer" or not token or not secrets.compare_digest(digest, settings.token_sha256):
-            raise HTTPException(401)
+    async def require_session(authorization: Annotated[str, Header()] = "") -> None:
+        await auth.authenticate(_bearer(authorization))
 
     # ── Galat, log, dan header ────────────────────────────────────────────────
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
         code, message = _HTTP_ERRORS.get(exc.status_code, ("http_error", "Permintaan tidak bisa diproses."))
-        headers = dict(exc.headers or {})
-        if exc.status_code == 401:
-            headers["WWW-Authenticate"] = "Bearer"
-        return _error(exc.status_code, code, message, headers)
+        return _error(exc.status_code, code, message, dict(exc.headers or {}))
+
+    # Dua jenis 401 menentukan langkah aplikasi: login ulang, atau cukup biometrik lagi.
+    @app.exception_handler(UnauthorizedError)
+    async def unauthorized(_: Request, __: UnauthorizedError) -> JSONResponse:
+        return _error(401, *_UNAUTHORIZED, headers={"WWW-Authenticate": "Bearer"})
+
+    @app.exception_handler(SessionExpiredError)
+    async def session_expired(_: Request, __: SessionExpiredError) -> JSONResponse:
+        return _error(401, *_SESSION_EXPIRED, headers={"WWW-Authenticate": "Bearer"})
+
+    @app.exception_handler(InvalidCredentialsError)
+    async def invalid_credentials(_: Request, __: InvalidCredentialsError) -> JSONResponse:
+        return _error(401, "invalid_credentials", "Nomor atau kode salah.")
+
+    @app.exception_handler(LoginLockedError)
+    async def login_locked(_: Request, exc: LoginLockedError) -> JSONResponse:
+        minutes = -(-exc.retry_after_seconds // 60)
+        return _error(
+            429,
+            "login_locked",
+            f"Terlalu banyak percobaan. Coba lagi dalam {minutes} menit.",
+            {"Retry-After": str(exc.retry_after_seconds)},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -188,7 +226,27 @@ def create_app(settings: FinanceApiSettings) -> FastAPI:
             await conn.execute(text("SELECT 1"))
         return Health(status="ok")
 
-    v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
+    login = APIRouter(prefix="/v1/auth")
+
+    @login.post("/login")
+    async def sign_in(body: LoginRequest) -> LoginResponse:
+        return LoginResponse.from_login(await auth.login(body.phone, body.code, body.device_name))
+
+    @login.post("/session")
+    async def open_session(authorization: Annotated[str, Header()] = "") -> SessionResponse:
+        return SessionResponse.build(await auth.open_session(_bearer(authorization)))
+
+    @login.delete("/session", status_code=status.HTTP_204_NO_CONTENT)
+    async def end_session(authorization: Annotated[str, Header()] = "") -> None:
+        await auth.end_session(_bearer(authorization))
+
+    @login.delete("/device", status_code=status.HTTP_204_NO_CONTENT)
+    async def sign_out(authorization: Annotated[str, Header()] = "") -> None:
+        await auth.revoke_device(_bearer(authorization))
+
+    app.include_router(login)
+
+    v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_session)])
 
     @v1.get("/summary")
     async def summary(month: Month = None) -> Summary:

@@ -16,7 +16,11 @@ from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 from whatsapp_platform.infrastructure.ai.interfaces import ProviderMessage
 from whatsapp_platform.infrastructure.database import import_sqlite as importer
 from whatsapp_platform.infrastructure.database.base import Base
-from whatsapp_platform.infrastructure.database.import_sqlite import SqliteImportError, import_sqlite
+from whatsapp_platform.infrastructure.database.import_sqlite import (
+    POSTGRES_ONLY_TABLES,
+    SqliteImportError,
+    import_sqlite,
+)
 from whatsapp_platform.infrastructure.database.models import FinanceTransactionModel
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import SQLAlchemyFinanceRepository
 
@@ -112,7 +116,7 @@ async def _assert_empty(url: str) -> None:
 
 
 def test_every_application_table_is_imported() -> None:
-    assert set(EXPECTED) == set(Base.metadata.tables)
+    assert set(EXPECTED) == set(Base.metadata.tables) - POSTGRES_ONLY_TABLES
 
 
 async def test_imports_every_row(sources, pg_url, async_db_session_factory, capsys) -> None:

@@ -136,6 +136,9 @@ Tanpa token. 200 jika database terjangkau, selain itu 503. Tidak memuat detail a
 
 ## 7. Keamanan
 
+> **Diganti 2026-12-17:** token tunggal digantikan login nomor + authenticator dengan sesi seperti aplikasi bank.
+> Lihat `2026-12-17-finance-api-login-design.md`. Bagian token di bawah hanya catatan sejarah.
+
 **Token.** Satu token acak 256 bit, ditempel sekali di aplikasi. Server hanya menyimpan hash SHA-256-nya. Skrip
 `scripts/finance_api_token.sh` membuat token, menampilkannya **satu kali**, dan mencetak baris hash untuk file pengaturan.
 Mengganti token membuat HP lama langsung tidak bisa masuk setelah service di-restart.

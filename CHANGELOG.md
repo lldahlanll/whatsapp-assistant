@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hanya bisa membaca tabel finance dan token sendiri. Opsional; langkahnya di DEPLOY.md bagian 9.
 - `GET /v1/summary` memuat `income_categories`: pemasukan per kategori untuk bulan yang diminta, berbentuk sama dengan
   `categories`.
+- **Login aplikasi Cashflow seperti aplikasi bank (BREAKING untuk API keuangan):** nomor WhatsApp + kode authenticator
+  (TOTP) mengikat satu HP; setelah itu aplikasi membuka sesi lewat biometrik. Sesi berakhir setelah 5 menit diam atau
+  30 menit, login dikunci 15 menit setelah 5 kali salah, dan login di HP lain mencabut HP sebelumnya.
+  `FINANCE_API_TOKEN_SHA256` dan `scripts/finance_api_token.sh` dihapus; isi `FINANCE_API_OWNER_PHONE` dan
+  `FINANCE_API_TOTP_SECRET`, lalu jalankan ulang `setup_finance_reader.sh`. Langkahnya di DEPLOY.md bagian 9.
 
 ### Changed
 - **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib

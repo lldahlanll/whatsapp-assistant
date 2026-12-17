@@ -15,7 +15,8 @@ from tests.pg import run_sql
 from whatsapp_platform.infrastructure.database.base import Base, create_engine_and_session_factory
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-BASELINE = "p1a2b3c4d5e6"
+HEAD = "q1a2b3c4d5e6"
+HEAD = "q1a2b3c4d5e6"
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def _table_count(url: str) -> int:
 def test_upgrade_is_committed(db_url: str) -> None:
     """Dibaca lewat koneksi baru: dulu Alembic melapor sukses padahal semuanya di-rollback."""
     command.upgrade(_alembic_config(), "head")
-    assert asyncio.run(run_sql(db_url, "SELECT version_num FROM alembic_version")) == BASELINE
+    assert asyncio.run(run_sql(db_url, "SELECT version_num FROM alembic_version")) == HEAD
     assert _table_count(db_url) == len(Base.metadata.tables)
 
 

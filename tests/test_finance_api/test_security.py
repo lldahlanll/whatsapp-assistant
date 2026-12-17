@@ -8,17 +8,18 @@ from sqlalchemy.engine import make_url
 from structlog.testing import capture_logs
 
 from tests.pg import run_sql
-from tests.test_finance_api.conftest import AUTH, OTHER, OWNER, TOKEN, FlakyDatabase
+from tests.test_finance_api.conftest import OTHER, OWNER, FlakyDatabase
 
 PATHS = ("/v1/summary", "/v1/transactions", "/v1/filters")
 
 
 @pytest.mark.parametrize("path", PATHS)
 async def test_every_endpoint_needs_the_token(client, path: str) -> None:
-    del client.headers["Authorization"]
+    auth = {"Authorization": client.headers.pop("Authorization")}
+    token = auth["Authorization"].removeprefix("Bearer ")
     answers = []
     for header in (
-        None, "", "Bearer", "Bearer ", "Bearer salah", f"Basic {TOKEN}", TOKEN, f"Bearer {TOKEN}x",
+        None, "", "Bearer", "Bearer ", "Bearer salah", f"Basic {token}", token, f"Bearer {token}x",
         "Bearer é".encode("latin-1"),
     ):
         response = await client.get(path, headers={} if header is None else {"Authorization": header})
@@ -27,8 +28,8 @@ async def test_every_endpoint_needs_the_token(client, path: str) -> None:
         answers.append(response.json())
     assert answers[0]["error"]["code"] == "unauthorized"
     assert all(answer == answers[0] for answer in answers)
-    assert (await client.get(path, headers=AUTH)).status_code == 200
-    assert (await client.get(path, params={"token": TOKEN, "Authorization": TOKEN})).status_code == 401
+    assert (await client.get(path, headers=auth)).status_code == 200
+    assert (await client.get(path, params={"token": token, "Authorization": token})).status_code == 401
 
 
 async def test_token_is_checked_before_parameters(client) -> None:
@@ -120,7 +121,7 @@ async def test_failed_query_leaks_nothing(client, pg_url: str, capfd) -> None:
     captured = capfd.readouterr()
     written = str(logs) + captured.out + captured.err + response.text
     assert "katakunci-rahasia" not in written
-    assert TOKEN not in written
+    assert client.headers["Authorization"].removeprefix("Bearer ") not in written
     assert "finance_reader" not in response.text
 
 
@@ -143,7 +144,7 @@ async def test_recovers_after_database_outage(make_client, api_db_url: str) -> N
     url = make_url(api_db_url)
     database = FlakyDatabase(url.host, url.port)
     await database.up()
-    client = make_client(url.set(host="127.0.0.1", port=database.port).render_as_string(hide_password=False))
+    client = await make_client(url.set(host="127.0.0.1", port=database.port).render_as_string(hide_password=False))
     assert (await client.get("/v1/summary")).status_code == 200
 
     await database.down()
@@ -160,4 +161,7 @@ async def test_recovers_after_database_outage(make_client, api_db_url: str) -> N
 
 async def test_starts_while_database_is_down(make_client, api_db_url: str) -> None:
     dead = make_url(api_db_url).set(host="127.0.0.1", port=1).render_as_string(hide_password=False)
-    assert (await make_client(dead).get("/v1/summary")).status_code == 503
+    client = await make_client(dead, login=False)
+    assert (await client.get("/v1/summary", headers={"Authorization": "Bearer apa-saja"})).status_code == 503
+    login = await client.post("/v1/auth/login", json={"phone": "081234567890", "code": "123456"})
+    assert login.status_code == 503

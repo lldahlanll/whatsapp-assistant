@@ -389,8 +389,9 @@ Simpan `storage/session.db`, `storage/ai_data.db`, dan image `:sqlite` sampai ya
 
 ## 9. API Keuangan untuk Aplikasi
 
-Opsional. Container `whatsapp-finance-api` menyajikan data keuangan untuk aplikasi HP: hanya bisa membaca, dan tetap
-jalan saat bot mati. Bot harus sudah pernah dinyalakan supaya tabelnya ada. Langkah ini butuh subdomain yang sampai ke
+Opsional. Container `whatsapp-finance-api` menyajikan data keuangan untuk aplikasi HP: data keuangan hanya bisa dibaca,
+dan tetap jalan saat bot mati. Aplikasi masuk dengan nomor WhatsApp dan kode dari aplikasi authenticator, lalu dengan
+sidik jari atau Face ID. Bot harus sudah pernah dinyalakan supaya tabelnya ada. Langkah ini butuh subdomain yang sampai ke
 server (lewat DNS biasa atau Cloudflare Tunnel, lihat langkah 3), dan Nginx Proxy Manager di jaringan Docker `shared_network`.
 
 **1. Siapkan pengaturan**
@@ -398,11 +399,21 @@ server (lewat DNS biasa atau Cloudflare Tunnel, lihat langkah 3), dan Nginx Prox
 ```bash
 cp .env.finance-api.example .env.finance-api && chmod 600 .env.finance-api
 openssl rand -hex 24             # password database, pengganti ISI_PASSWORD
-./scripts/finance_api_token.sh   # token aplikasi; simpan tokennya, lalu salin baris hash-nya
-nano .env.finance-api
+nano .env.finance-api            # isi password, FINANCE_API_OWNER_JID, dan FINANCE_API_OWNER_PHONE
 ```
 
-`FINANCE_API_OWNER_JID` harus sama persis dengan yang tersimpan di database:
+Lalu buat rahasia authenticator. Perintah ini menampilkan QR untuk dipindai dengan Google Authenticator (atau Authy,
+dan sejenisnya), meminta satu kode untuk memastikan, lalu mencetak baris `FINANCE_API_TOTP_SECRET=...` untuk disalin ke
+`.env.finance-api`. Simpan juga kunci manualnya di password manager: tanpa itu, HP authenticator yang hilang berarti
+harus membuat rahasia baru.
+
+```bash
+docker compose --profile finance-api run --rm --no-deps finance-api \
+  python -m whatsapp_platform.finance_api.manage authenticator
+```
+
+`FINANCE_API_OWNER_PHONE` adalah nomor yang diketik di aplikasi, ditulis dengan kode negara tanpa `+` atau `0`
+(misalnya `6281234567890`). `FINANCE_API_OWNER_JID` harus sama persis dengan yang tersimpan di database:
 
 ```bash
 docker exec whatsapp-postgres psql -U postgres -d whatsapp -Atc 'SELECT DISTINCT owner_jid FROM finance_categories'
@@ -433,8 +444,8 @@ produksi saat ini.
 | Details | *Domain Names*: subdomain Anda. *Scheme*: `http`. *Forward Hostname*: `whatsapp-finance-api`. *Port*: `8079`. Aktifkan *Block Common Exploits*, dan **jangan** aktifkan *Cache Assets* |
 | SSL | **Biarkan kosong.** HTTPS ditangani Cloudflare, dan tunnel mengirim HTTP biasa ke NPM, jadi *Force SSL* di sini membuat redirect berulang |
 
-Pastikan *SSL/TLS* → *Edge Certificates* → *Always Use HTTPS* aktif di Cloudflare, supaya token tidak pernah terkirim lewat
-HTTP polos. Periksa: `curl -sI http://SUBDOMAIN_ANDA/health` harus menjawab `301` ke `https://`.
+Pastikan *SSL/TLS* → *Edge Certificates* → *Always Use HTTPS* aktif di Cloudflare, supaya kode dan token tidak pernah
+terkirim lewat HTTP polos. Periksa: `curl -sI http://SUBDOMAIN_ANDA/health` harus menjawab `301` ke `https://`.
 
 *b. DNS mengarah langsung ke IP publik server* (port 80 dan 443 terbuka ke NPM): buat record `A` subdomain ke IP server,
 lalu buat Proxy Host dengan tab *Details* yang sama seperti di atas, dan di tab *SSL* pilih *Request a new SSL
@@ -447,15 +458,29 @@ curl https://SUBDOMAIN_ANDA/health
 curl https://SUBDOMAIN_ANDA/v1/summary
 ```
 
-### Mengganti token
+### HP hilang atau ganti HP
 
-Lakukan segera jika HP hilang. Token lama berhenti berlaku begitu container dibuat ulang:
+Ganti HP cukup login di HP baru: HP lama otomatis dicabut. Jika HP hilang, cabut semua HP saat itu juga (tanpa restart):
 
 ```bash
-./scripts/finance_api_token.sh
-nano .env.finance-api   # ganti FINANCE_API_TOKEN_SHA256
+docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage cabut-perangkat
+```
+
+Jika HP yang hilang juga berisi aplikasi authenticator, buat rahasia baru dengan perintah `authenticator` di langkah 1,
+ganti `FINANCE_API_TOTP_SECRET`, lalu buat ulang container:
+
+```bash
 docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
 ```
+
+### Memperbarui dari versi token
+
+Versi sebelumnya memakai satu token. Setelah deploy versi ini, aplikasi lama tidak bisa masuk sampai diperbarui:
+
+1. Jalankan `./scripts/setup_finance_reader.sh` lagi, supaya akun database boleh menulis tabel login.
+2. Hapus `FINANCE_API_TOKEN_SHA256` dari `.env.finance-api`, isi `FINANCE_API_OWNER_PHONE`, lalu buat rahasia
+   authenticator seperti di langkah 1.
+3. Buat ulang container dengan perintah di atas, lalu pasang aplikasi versi baru.
 
 ### Mematikan API
 

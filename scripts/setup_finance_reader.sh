@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup_finance_reader.sh — Siapkan akun PostgreSQL hanya-baca untuk API keuangan.
+# setup_finance_reader.sh — Siapkan akun PostgreSQL untuk API keuangan.
 #
-# Akun `finance_reader` hanya bisa membaca empat tabel finance. Password diambil dari
+# Akun `finance_reader` hanya bisa membaca empat tabel finance, dan hanya bisa menulis ke tiga tabel
+# login aplikasi (finance_api_*). Transaksinya hanya-baca kecuali kode login membukanya. Password diambil dari
 # FINANCE_API_DATABASE_URL di .env.finance-api. Aman dijalankan berulang, dan WAJIB diulang setelah
 # mengganti password atau memulihkan backup (hak akses tidak ikut tersimpan di backup).
 #
@@ -41,6 +42,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM finance_reader;
 REVOKE ALL ON SCHEMA public FROM finance_reader;
 GRANT USAGE ON SCHEMA public TO finance_reader;
 GRANT SELECT ON finance_accounts, finance_categories, finance_transactions, finance_budgets TO finance_reader;
+GRANT SELECT, INSERT, UPDATE ON finance_api_devices, finance_api_sessions, finance_api_login_state TO finance_reader;
 COMMIT;
 SQL
 } | docker exec -i whatsapp-postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres -d whatsapp >/dev/null \

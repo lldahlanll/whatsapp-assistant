@@ -96,11 +96,14 @@ Container terpisah untuk aplikasi HP, dengan file sendiri: `.env.finance-api`. P
 | Variable | Deskripsi |
 |---|---|
 | `FINANCE_API_DATABASE_URL` | Harus memakai akun `finance_reader` yang dibuat `scripts/setup_finance_reader.sh` |
-| `FINANCE_API_TOKEN_SHA256` | Hash token aplikasi dari `scripts/finance_api_token.sh` |
 | `FINANCE_API_OWNER_JID` | Pemilik data, misalnya `6281234567890@s.whatsapp.net` |
+| `FINANCE_API_OWNER_PHONE` | Nomor untuk login aplikasi, angka saja dengan kode negara, misalnya `6281234567890` |
+| `FINANCE_API_TOTP_SECRET` | Rahasia aplikasi authenticator, dari `python -m whatsapp_platform.finance_api.manage authenticator` |
 | `APP_TIMEZONE` | Harus sama dengan bot (default `Asia/Jakarta`) |
 
-Semua endpoint hanya `GET` dan butuh `Authorization: Bearer <token>`, kecuali `/health`:
+Aplikasi masuk dengan nomor dan kode authenticator, lalu memakai token akses yang berakhir setelah 5 menit diam atau
+30 menit (lihat [desain login](superpowers/specs/2026-12-17-finance-api-login-design.md)). Data hanya bisa dibaca
+(`GET`) dan butuh `Authorization: Bearer <token akses>`, kecuali `/health`:
 
 | Endpoint | Isi |
 |---|---|
@@ -108,6 +111,7 @@ Semua endpoint hanya `GET` dan butuh `Authorization: Bearer <token>`, kecuali `/
 | `/v1/transactions` | Daftar transaksi. Filter: `month`, `account_id`, `category_id`, `type`, `q`, `limit`, `cursor` |
 | `/v1/filters` | Pilihan rekening dan kategori |
 | `/health` | Status database |
+| `POST /v1/auth/login`, `POST/DELETE /v1/auth/session`, `DELETE /v1/auth/device` | Login, buka/tutup sesi, keluar |
 
 Bentuk jawabannya ada di [dokumen desain](superpowers/specs/2026-12-14-finance-api-design.md#5-isi-api).
 

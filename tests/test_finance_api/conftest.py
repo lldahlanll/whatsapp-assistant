@@ -1,8 +1,8 @@
 """API diuji lewat akun finance_reader sungguhan; data dibuat bot lewat FinanceService."""
 
 import asyncio
-import hashlib
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,18 +13,46 @@ from tests.pg import reader_url, setup_finance_reader
 from whatsapp_platform.features.finance.service import FinanceService
 from whatsapp_platform.finance_api.app import create_app
 from whatsapp_platform.finance_api.settings import FinanceApiSettings
+from whatsapp_platform.finance_api.totp import code_at, decode_secret, time_step
 from whatsapp_platform.infrastructure.database.repositories.finance_repo import SQLAlchemyFinanceRepository
 
 OWNER = "628111@s.whatsapp.net"
 OTHER = "628222@s.whatsapp.net"
-TOKEN = "t0ken-rahasia-untuk-test"  # noqa: S105
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
+OWNER_PHONE = "6281234567890"
+TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # noqa: S105 - rahasia khusus test
+
+
+class FakeClock:
+    """Jam untuk login: kode authenticator dan batas sesi diuji tanpa menunggu."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 14, 1, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **delta: float) -> None:
+        self.now += timedelta(**delta)
+
+    def code(self, steps: int = 0) -> str:
+        """Kode authenticator yang berlaku sekarang (atau ``steps`` langkah 30 detik dari sekarang)."""
+        return code_at(decode_secret(TOTP_SECRET), time_step(self.now) + steps)
 
 
 def make_settings(database_url: str) -> FinanceApiSettings:
     return FinanceApiSettings(
-        database_url=database_url, token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(), owner_jid=OWNER
+        database_url=database_url, owner_jid=OWNER, owner_phone=OWNER_PHONE, totp_secret=TOTP_SECRET
     )
+
+
+async def sign_in(client: AsyncClient, clock: FakeClock) -> dict:
+    """Login seperti aplikasi dan pasang token aksesnya di ``client``."""
+    clock.advance(seconds=30)  # kode yang sudah dipakai ditolak, jadi pakai langkah waktu baru
+    response = await client.post("/v1/auth/login", json={"phone": "081234567890", "code": clock.code()})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    client.headers["Authorization"] = f"Bearer {body['access_token']}"
+    return body
 
 
 @pytest.fixture
@@ -39,15 +67,26 @@ def svc(async_db_session_factory) -> FinanceService:
     return FinanceService(SQLAlchemyFinanceRepository(async_db_session_factory))
 
 
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+MakeClient = Callable[..., Awaitable[AsyncClient]]
+
+
 @pytest_asyncio.fixture
-async def make_client() -> AsyncIterator[Callable[[str], AsyncClient]]:
+async def make_client(clock: FakeClock) -> AsyncIterator[MakeClient]:
+    """Klien API; bawaannya sudah login. ``login=False`` untuk klien tanpa token."""
     opened = []
 
-    def _make(url: str) -> AsyncClient:
-        app = create_app(make_settings(url))
+    async def _make(url: str, login: bool = True) -> AsyncClient:
+        app = create_app(make_settings(url), clock=clock)
         # raise_app_exceptions: galat yang lolos dari aplikasi akan dicatat uvicorn lengkap dengan isinya.
-        client = AsyncClient(transport=ASGITransport(app=app), base_url="http://api", headers=AUTH)
+        client = AsyncClient(transport=ASGITransport(app=app), base_url="http://api")
         opened.append((app, client))
+        if login:
+            await sign_in(client, clock)
         return client
 
     yield _make
@@ -56,9 +95,9 @@ async def make_client() -> AsyncIterator[Callable[[str], AsyncClient]]:
         await app.state.engine.dispose()
 
 
-@pytest.fixture
-def client(make_client, api_db_url: str) -> AsyncClient:
-    return make_client(api_db_url)
+@pytest_asyncio.fixture
+async def client(make_client: MakeClient, api_db_url: str) -> AsyncClient:
+    return await make_client(api_db_url)
 
 
 class FlakyDatabase:

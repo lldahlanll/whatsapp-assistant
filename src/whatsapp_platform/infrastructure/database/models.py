@@ -183,6 +183,45 @@ class FinanceAuditLogModel(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
+class FinanceApiDeviceModel(Base):
+    """HP yang terikat ke aplikasi Cashflow. Hanya satu yang aktif (revoked_at kosong)."""
+
+    __tablename__ = "finance_api_devices"
+
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    # SHA-256 token perangkat; token aslinya hanya ada di HP.
+    token_hash: Mapped[str] = mapped_column(SafeString(64), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(SafeString(60), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class FinanceApiSessionModel(Base):
+    """Sesi pemakaian aplikasi setelah biometrik; habis karena diam atau batas waktu."""
+
+    __tablename__ = "finance_api_sessions"
+    __table_args__ = (Index("ix_finance_api_sessions_device", "device_id"),)
+
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    device_id: Mapped[str] = mapped_column(SafeString(36), nullable=False)
+    token_hash: Mapped[str] = mapped_column(SafeString(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class FinanceApiLoginStateModel(Base):
+    """Satu baris (id=1): penguncian login dan langkah TOTP terakhir yang dipakai."""
+
+    __tablename__ = "finance_api_login_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    last_totp_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
 class ScheduledTaskModel(Base):
     """Pengingat & laporan terjadwal yang dikirim bot secara proaktif."""
 

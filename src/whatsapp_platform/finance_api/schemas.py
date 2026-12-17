@@ -2,9 +2,9 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from whatsapp_platform.domain.entities.finance import (
     BudgetProgress,
@@ -14,6 +14,7 @@ from whatsapp_platform.domain.entities.finance import (
     FinanceTransaction,
     MonthlySummary,
 )
+from whatsapp_platform.finance_api.auth import LoginGrant, SessionGrant
 from whatsapp_platform.shared.utils.timezone import to_local
 
 
@@ -196,3 +197,47 @@ class Filters(BaseModel):
 
 class Health(BaseModel):
     status: str
+
+
+# ── Login aplikasi ────────────────────────────────────────────────────────────
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    phone: Annotated[str, Field(min_length=1, max_length=32)]
+    # [0-9], bukan \d: \d juga menerima angka dari aksara lain.
+    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    device_name: Annotated[str, Field(max_length=60)] = ""
+
+
+class SessionInfo(BaseModel):
+    idle_timeout_seconds: int
+    expires_at: str
+
+    @classmethod
+    def build(cls, grant: SessionGrant) -> Self:
+        return cls(
+            idle_timeout_seconds=int(grant.idle_timeout.total_seconds()), expires_at=local_time(grant.expires_at)
+        )
+
+
+class SessionResponse(BaseModel):
+    access_token: str
+    session: SessionInfo
+
+    @classmethod
+    def build(cls, grant: SessionGrant) -> Self:
+        return cls(access_token=grant.access_token, session=SessionInfo.build(grant))
+
+
+class LoginResponse(SessionResponse):
+    device_token: str
+
+    @classmethod
+    def from_login(cls, grant: LoginGrant) -> Self:
+        return cls(
+            device_token=grant.device_token,
+            access_token=grant.session.access_token,
+            session=SessionInfo.build(grant.session),
+        )
