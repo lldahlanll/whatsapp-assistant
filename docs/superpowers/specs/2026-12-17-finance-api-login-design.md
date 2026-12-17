@@ -66,8 +66,8 @@ nomor pemilik tidak bisa ditebak. Saat terkunci: `429 login_locked` dengan `Retr
   256 bit. Konsekuensinya orang lain bisa membuat pemilik menunggu 15 menit; itu diterima, sama seperti bank.
 - Nomor diterima dalam bentuk `0812…`, `+62812…`, atau `62812…`, lalu dibandingkan dengan `FINANCE_API_OWNER_PHONE`.
 
-Rahasia authenticator dibuat oleh `python -m whatsapp_platform.finance_api.manage authenticator`, yang menampilkan QR di
-terminal, meminta satu kode untuk memastikan sudah terpasang, lalu mencetak baris untuk `.env.finance-api`.
+**Diubah:** authenticator kini dipasang dari aplikasi dengan kode dari bot (`!cashflow`) dan disimpan di database,
+bukan dibuat di terminal. Lihat `2026-12-17-finance-api-authenticator-setup-design.md`.
 
 ## 5. Penyimpanan
 
@@ -89,7 +89,7 @@ semua HP dan sesinya saat itu juga, tanpa restart.
 | Variabel | Keterangan |
 |---|---|
 | `FINANCE_API_OWNER_PHONE` | Nomor pemilik, angka saja dengan kode negara, mis. `6281234567890` |
-| `FINANCE_API_TOTP_SECRET` | Rahasia authenticator (base32), dari perintah di atas |
+| `FINANCE_API_TOTP_SECRET` | **Dihapus** kemudian: rahasia di database (lihat dokumen pemasangan) |
 | `FINANCE_API_TOKEN_SHA256` | **Dihapus.** Token lama tidak berlaku lagi |
 
 ## 7. Log

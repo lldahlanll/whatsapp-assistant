@@ -402,16 +402,6 @@ openssl rand -hex 24             # password database, pengganti ISI_PASSWORD
 nano .env.finance-api            # isi password, FINANCE_API_OWNER_JID, dan FINANCE_API_OWNER_PHONE
 ```
 
-Lalu buat rahasia authenticator. Perintah ini menampilkan QR untuk dipindai dengan Google Authenticator (atau Authy,
-dan sejenisnya), meminta satu kode untuk memastikan, lalu mencetak baris `FINANCE_API_TOTP_SECRET=...` untuk disalin ke
-`.env.finance-api`. Simpan juga kunci manualnya di password manager: tanpa itu, HP authenticator yang hilang berarti
-harus membuat rahasia baru.
-
-```bash
-docker compose --profile finance-api run --rm --no-deps finance-api \
-  python -m whatsapp_platform.finance_api.manage authenticator
-```
-
 `FINANCE_API_OWNER_PHONE` adalah nomor yang diketik di aplikasi, ditulis dengan kode negara tanpa `+` atau `0`
 (misalnya `6281234567890`). `FINANCE_API_OWNER_JID` harus sama persis dengan yang tersimpan di database:
 
@@ -458,6 +448,12 @@ curl https://SUBDOMAIN_ANDA/health
 curl https://SUBDOMAIN_ANDA/v1/summary
 ```
 
+**5. Pasang authenticator dari aplikasi.** Tidak ada langkah terminal. Di aplikasi Cashflow ketuk *Pasang lewat
+WhatsApp*, kirim `!cashflow` ke bot dari nomor `FINANCE_API_OWNER_JID` (chat pribadi), lalu ketik kode balasannya.
+Aplikasi kemudian menawarkan *Tambahkan ke Google Authenticator* (atau QR dan kunci untuk diketik), dan setelah kode
+pertamanya cocok Anda langsung masuk. Kode dari bot berlaku 10 menit; nomor lain yang mengirim `!cashflow` hanya
+mendapat kode yang selalu ditolak.
+
 ### HP hilang atau ganti HP
 
 Ganti HP cukup login di HP baru: HP lama otomatis dicabut. Jika HP hilang, cabut semua HP saat itu juga (tanpa restart):
@@ -466,21 +462,26 @@ Ganti HP cukup login di HP baru: HP lama otomatis dicabut. Jika HP hilang, cabut
 docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage cabut-perangkat
 ```
 
-Jika HP yang hilang juga berisi aplikasi authenticator, buat rahasia baru dengan perintah `authenticator` di langkah 1,
-ganti `FINANCE_API_TOTP_SECRET`, lalu buat ulang container:
-
-```bash
-docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
-```
+Jika Google Authenticator ikut hilang (dan tidak dicadangkan ke akun Google), kirim `!cashflow ganti` ke bot. Demi
+keamanan, kode baru baru bisa diminta 24 jam kemudian dengan `!cashflow`, lalu pasang seperti langkah 5. Selama
+menunggu, authenticator lama tetap berlaku. Jika Anda tidak meminta penggantian itu, kirim `!cashflow batal`.
 
 ### Memperbarui dari versi token
 
 Versi sebelumnya memakai satu token. Setelah deploy versi ini, aplikasi lama tidak bisa masuk sampai diperbarui:
 
 1. Jalankan `./scripts/setup_finance_reader.sh` lagi, supaya akun database boleh menulis tabel login.
-2. Hapus `FINANCE_API_TOKEN_SHA256` dari `.env.finance-api`, isi `FINANCE_API_OWNER_PHONE`, lalu buat rahasia
-   authenticator seperti di langkah 1.
-3. Buat ulang container dengan perintah di atas, lalu pasang aplikasi versi baru.
+2. Hapus `FINANCE_API_TOKEN_SHA256` dan `FINANCE_API_TOTP_SECRET` (jika ada) dari `.env.finance-api`, lalu isi
+   `FINANCE_API_OWNER_PHONE`.
+3. Buat ulang container, lalu pasang aplikasi versi baru dan pasang authenticator seperti langkah 5:
+
+   ```bash
+   docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
+   ```
+
+Jika sebelumnya authenticator sudah dibuat lewat terminal, authenticator itu tidak berlaku lagi. Pasang ulang sekali
+lewat `!cashflow` (tanpa jeda 24 jam, karena database belum menyimpan authenticator), lalu hapus entri Cashflow lama di
+Google Authenticator.
 
 ### Mematikan API
 

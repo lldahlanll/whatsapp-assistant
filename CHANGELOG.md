@@ -15,8 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Login aplikasi Cashflow seperti aplikasi bank (BREAKING untuk API keuangan):** nomor WhatsApp + kode authenticator
   (TOTP) mengikat satu HP; setelah itu aplikasi membuka sesi lewat biometrik. Sesi berakhir setelah 5 menit diam atau
   30 menit, login dikunci 15 menit setelah 5 kali salah, dan login di HP lain mencabut HP sebelumnya.
-  `FINANCE_API_TOKEN_SHA256` dan `scripts/finance_api_token.sh` dihapus; isi `FINANCE_API_OWNER_PHONE` dan
-  `FINANCE_API_TOTP_SECRET`, lalu jalankan ulang `setup_finance_reader.sh`. Langkahnya di DEPLOY.md bagian 9.
+  `FINANCE_API_TOKEN_SHA256` dan `scripts/finance_api_token.sh` dihapus; isi `FINANCE_API_OWNER_PHONE`, lalu jalankan
+  ulang `setup_finance_reader.sh`. Langkahnya di DEPLOY.md bagian 9.
+- **Authenticator dipasang dari aplikasi, dibuktikan lewat WhatsApp:** kirim `!cashflow` ke bot untuk kode pemasangan
+  10 menit, lalu aplikasi menawarkan *Tambahkan ke Google Authenticator*. Ganti authenticator lewat `!cashflow ganti`
+  ditunda 24 jam (batalkan dengan `!cashflow batal`). Endpoint baru `POST /v1/auth/pairing` dan `/v1/auth/enroll`.
+  `FINANCE_API_TOTP_SECRET` dan perintah `manage authenticator` dihapus; authenticator yang dibuat lewat terminal harus
+  dipasang ulang sekali.
 
 ### Changed
 - **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib

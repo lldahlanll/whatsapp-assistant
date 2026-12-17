@@ -211,6 +211,27 @@ class LoginRequest(BaseModel):
     device_name: Annotated[str, Field(max_length=60)] = ""
 
 
+class PairingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    phone: Annotated[str, Field(min_length=1, max_length=32)]
+    pairing_code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+
+
+class PairingResponse(BaseModel):
+    enrollment_token: str
+    secret: str
+    otpauth_uri: str
+
+
+class EnrollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enrollment_token: Annotated[str, Field(min_length=1, max_length=64)]
+    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    device_name: Annotated[str, Field(max_length=60)] = ""
+
+
 class SessionInfo(BaseModel):
     idle_timeout_seconds: int
     expires_at: str

@@ -114,6 +114,7 @@ Aplikasi masuk dengan nomor dan kode authenticator, lalu memakai token akses yan
 | `/v1/filters` | Pilihan rekening dan kategori |
 | `/health` | Status database |
 | `POST /v1/auth/login`, `POST/DELETE /v1/auth/session`, `DELETE /v1/auth/device` | Login, buka/tutup sesi, keluar |
+| `POST /v1/auth/pairing`, `POST /v1/auth/enroll` | Pasang authenticator dengan kode dari bot (`!cashflow`) |
 
 Bentuk jawabannya ada di [dokumen desain](superpowers/specs/2026-12-14-finance-api-design.md#5-isi-api).
 

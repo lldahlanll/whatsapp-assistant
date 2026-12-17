@@ -17,11 +17,12 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from whatsapp_platform.finance_api.totp import decode_secret, matching_step
+from whatsapp_platform.finance_api.totp import decode_secret, matching_step, new_secret, provisioning_uri
 from whatsapp_platform.infrastructure.database.models import (
     FinanceApiAuthenticatorModel,
     FinanceApiDeviceModel,
     FinanceApiLoginStateModel,
+    FinanceApiPairingModel,
     FinanceApiSessionModel,
 )
 from whatsapp_platform.shared.utils.hashing import sha256_hex
@@ -33,6 +34,7 @@ SESSION_MAX = timedelta(minutes=30)
 DEVICE_UNUSED_LIMIT = timedelta(days=90)
 MAX_FAILED_LOGINS = 5
 LOCK_DURATION = timedelta(minutes=15)
+ENROLLMENT_TTL = timedelta(minutes=10)
 DEFAULT_REGION = "ID"
 _STATE_ID = 1
 _AUTHENTICATOR_ID = 1
@@ -48,6 +50,10 @@ class LoginLockedError(Exception):
     def __init__(self, retry_after: timedelta) -> None:
         super().__init__()
         self.retry_after_seconds = max(1, int(retry_after.total_seconds() + 0.999))
+
+
+class EnrollmentExpiredError(Exception):
+    """Token pemasangan tidak dikenal, kedaluwarsa, atau sudah dipakai: minta kode baru lewat WhatsApp."""
 
 
 class UnauthorizedError(Exception):
@@ -72,6 +78,15 @@ class LoginGrant:
     session: SessionGrant
 
 
+@dataclass(frozen=True)
+class EnrollmentOffer:
+    """Rahasia authenticator baru, belum berlaku sampai kode pertamanya dikirim ke /v1/auth/enroll."""
+
+    enrollment_token: str
+    secret: str
+    otpauth_uri: str
+
+
 def normalize_phone(raw: str) -> str | None:
     """``0812…``, ``+62812…``, atau ``62812…`` → ``62812…``; None jika bukan nomor."""
     candidate = raw.strip()
@@ -88,6 +103,23 @@ def normalize_phone(raw: str) -> str | None:
 
 def _new_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def _count_failure(state: FinanceApiLoginStateModel, now: datetime) -> Exception:
+    """Satu percobaan salah; yang kelima mengunci login dan pemasangan selama 15 menit."""
+    state.failed_attempts += 1
+    if state.failed_attempts >= MAX_FAILED_LOGINS:
+        state.failed_attempts, state.locked_until = 0, now + LOCK_DURATION
+        return LoginLockedError(LOCK_DURATION)
+    return InvalidCredentialsError()
+
+
+def _outcome(failure: Exception) -> str:
+    if isinstance(failure, LoginLockedError):
+        return "locked"
+    if isinstance(failure, EnrollmentExpiredError):
+        return "expired"
+    return "invalid"
 
 
 async def _writable(session: AsyncSession) -> None:
@@ -129,17 +161,110 @@ class FinanceApiAuth:
                     state.failed_attempts, state.locked_until, state.last_totp_step = 0, None, step
                     grant = await self._bind_device(db, device_name, now)
                 else:
-                    state.failed_attempts += 1
-                    if state.failed_attempts >= MAX_FAILED_LOGINS:
-                        state.failed_attempts, state.locked_until = 0, now + LOCK_DURATION
-                        failure = LoginLockedError(LOCK_DURATION)
-                    else:
-                        failure = InvalidCredentialsError()
+                    failure = _count_failure(state, now)
         # Kegagalan dilaporkan setelah commit, supaya hitungan percobaan tetap tersimpan.
         if failure is not None:
-            logger.info("Finance API login", outcome="locked" if isinstance(failure, LoginLockedError) else "invalid")
+            logger.info("Finance API login", outcome=_outcome(failure))
             raise failure
         logger.info("Finance API login", outcome="success", device_id=grant.device_id)
+        return grant
+
+    # ── Memasang authenticator dengan kode dari bot ───────────────────────────
+
+    async def start_enrollment(self, phone: str, pairing_code: str) -> EnrollmentOffer:
+        """Kode `!cashflow` milik pemilik → rahasia authenticator baru yang masih tertunda."""
+        now = self._clock()
+        failure: Exception | None = None
+        async with self._sessions() as db, db.begin():
+            await _writable(db)
+            state = await self._lock_state(db)
+            if state.locked_until is not None and state.locked_until > now:
+                failure = LoginLockedError(state.locked_until - now)
+            else:
+                pairing = await db.scalar(
+                    select(FinanceApiPairingModel)
+                    .where(FinanceApiPairingModel.jid == self._owner_jid)
+                    .where(FinanceApiPairingModel.used_at.is_(None))
+                    .where(FinanceApiPairingModel.cancelled_at.is_(None))
+                    .where(FinanceApiPairingModel.expires_at > now)
+                    .order_by(FinanceApiPairingModel.created_at.desc())
+                    .limit(1)
+                    .with_for_update()
+                )
+                code_ok = secrets.compare_digest(pairing.code_hash if pairing else "", sha256_hex(pairing_code))
+                phone_ok = secrets.compare_digest(normalize_phone(phone) or "", self._owner_phone)
+                if pairing is not None and code_ok and phone_ok:
+                    secret, token = new_secret(), _new_token()
+                    pairing.used_at = now
+                    pairing.pending_secret = secret
+                    pairing.enrollment_token_hash = sha256_hex(token)
+                    pairing.enrollment_expires_at = now + ENROLLMENT_TTL
+                    offer = EnrollmentOffer(token, secret, provisioning_uri(secret))
+                else:
+                    failure = _count_failure(state, now)
+        if failure is not None:
+            logger.info("Finance API enrollment", outcome=_outcome(failure))
+            raise failure
+        logger.info("Finance API enrollment", outcome="offered")
+        return offer
+
+    async def enroll(self, enrollment_token: str, code: str, device_name: str) -> LoginGrant:
+        """Kode pertama dari authenticator baru cocok → authenticator diganti, HP ini diikat, sesi dibuka."""
+        now = self._clock()
+        failure: Exception | None = None
+        async with self._sessions() as db, db.begin():
+            await _writable(db)
+            state = await self._lock_state(db)
+            if state.locked_until is not None and state.locked_until > now:
+                failure = LoginLockedError(state.locked_until - now)
+            else:
+                pairing = await db.scalar(
+                    select(FinanceApiPairingModel)
+                    .where(FinanceApiPairingModel.enrollment_token_hash == sha256_hex(enrollment_token))
+                    .with_for_update()
+                )
+                if (
+                    pairing is None
+                    or pairing.jid != self._owner_jid
+                    or pairing.pending_secret is None
+                    or pairing.enrollment_expires_at is None
+                    or pairing.enrollment_expires_at <= now
+                ):
+                    # Token 256 bit tidak bisa ditebak, jadi tidak dihitung sebagai percobaan salah.
+                    failure = EnrollmentExpiredError()
+                else:
+                    secret = pairing.pending_secret
+                    step = matching_step(decode_secret(secret), code, now)
+                    if step is None:
+                        failure = _count_failure(state, now)
+                    else:
+                        await db.execute(
+                            pg_insert(FinanceApiAuthenticatorModel)
+                            .values(
+                                id=_AUTHENTICATOR_ID,
+                                owner_jid=self._owner_jid,
+                                secret=secret,
+                                enrolled_at=now,
+                                reset_requested_at=None,
+                            )
+                            .on_conflict_do_update(
+                                index_elements=["id"],
+                                set_={
+                                    "owner_jid": self._owner_jid,
+                                    "secret": secret,
+                                    "enrolled_at": now,
+                                    "reset_requested_at": None,
+                                },
+                            )
+                        )
+                        pairing.pending_secret = None
+                        pairing.enrollment_expires_at = now
+                        state.failed_attempts, state.locked_until, state.last_totp_step = 0, None, step
+                        grant = await self._bind_device(db, device_name, now)
+        if failure is not None:
+            logger.info("Finance API enrollment", outcome=_outcome(failure))
+            raise failure
+        logger.info("Finance API enrollment", outcome="enrolled", device_id=grant.device_id)
         return grant
 
     async def _authenticator_key(self, db: AsyncSession) -> bytes | None:

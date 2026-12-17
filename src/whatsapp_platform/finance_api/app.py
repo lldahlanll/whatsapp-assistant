@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException
 
 from whatsapp_platform.domain.entities.finance import FinanceTransaction, TransactionType
 from whatsapp_platform.finance_api.auth import (
+    EnrollmentExpiredError,
     FinanceApiAuth,
     InvalidCredentialsError,
     LoginLockedError,
@@ -34,10 +35,13 @@ from whatsapp_platform.finance_api.schemas import (
     Cashflow,
     CategoryOption,
     CategoryTotal,
+    EnrollRequest,
     Filters,
     Health,
     LoginRequest,
     LoginResponse,
+    PairingRequest,
+    PairingResponse,
     SessionResponse,
     Summary,
     Transaction,
@@ -160,6 +164,10 @@ def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _no
     async def invalid_credentials(_: Request, __: InvalidCredentialsError) -> JSONResponse:
         return _error(401, "invalid_credentials", "Nomor atau kode salah.")
 
+    @app.exception_handler(EnrollmentExpiredError)
+    async def enrollment_expired(_: Request, __: EnrollmentExpiredError) -> JSONResponse:
+        return _error(401, "enrollment_expired", "Pemasangan kedaluwarsa. Minta kode baru lewat WhatsApp.")
+
     @app.exception_handler(LoginLockedError)
     async def login_locked(_: Request, exc: LoginLockedError) -> JSONResponse:
         minutes = -(-exc.retry_after_seconds // 60)
@@ -231,6 +239,17 @@ def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _no
     @login.post("/login")
     async def sign_in(body: LoginRequest) -> LoginResponse:
         return LoginResponse.from_login(await auth.login(body.phone, body.code, body.device_name))
+
+    @login.post("/pairing")
+    async def start_pairing(body: PairingRequest) -> PairingResponse:
+        offer = await auth.start_enrollment(body.phone, body.pairing_code)
+        return PairingResponse(
+            enrollment_token=offer.enrollment_token, secret=offer.secret, otpauth_uri=offer.otpauth_uri
+        )
+
+    @login.post("/enroll")
+    async def finish_enrollment(body: EnrollRequest) -> LoginResponse:
+        return LoginResponse.from_login(await auth.enroll(body.enrollment_token, body.code, body.device_name))
 
     @login.post("/session")
     async def open_session(authorization: Annotated[str, Header()] = "") -> SessionResponse:
