@@ -17,8 +17,9 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from whatsapp_platform.finance_api.totp import matching_step
+from whatsapp_platform.finance_api.totp import decode_secret, matching_step
 from whatsapp_platform.infrastructure.database.models import (
+    FinanceApiAuthenticatorModel,
     FinanceApiDeviceModel,
     FinanceApiLoginStateModel,
     FinanceApiSessionModel,
@@ -34,6 +35,9 @@ MAX_FAILED_LOGINS = 5
 LOCK_DURATION = timedelta(minutes=15)
 DEFAULT_REGION = "ID"
 _STATE_ID = 1
+_AUTHENTICATOR_ID = 1
+# Dipakai saat authenticator belum terpasang, hanya supaya pemeriksaan kode memakan waktu yang sama.
+_UNUSED_KEY = secrets.token_bytes(20)
 
 
 class InvalidCredentialsError(Exception):
@@ -96,12 +100,12 @@ class FinanceApiAuth:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         owner_phone: str,
-        totp_key: bytes,
+        owner_jid: str,
         clock: Callable[[], datetime],
     ) -> None:
         self._sessions = session_factory
         self._owner_phone = owner_phone
-        self._totp_key = totp_key
+        self._owner_jid = owner_jid
         self._clock = clock
 
     # ── Login dengan nomor dan kode ───────────────────────────────────────────
@@ -115,11 +119,13 @@ class FinanceApiAuth:
             if state.locked_until is not None and state.locked_until > now:
                 failure = LoginLockedError(state.locked_until - now)
             else:
-                # Kode selalu diperiksa, juga saat nomornya salah, supaya waktunya sama.
-                step = matching_step(self._totp_key, code, now)
+                key = await self._authenticator_key(db)
+                # Kode selalu diperiksa, juga saat nomornya salah atau authenticator belum terpasang, supaya
+                # waktunya sama.
+                step = matching_step(key or _UNUSED_KEY, code, now)
                 phone_ok = secrets.compare_digest(normalize_phone(phone) or "", self._owner_phone)
                 fresh = step is not None and (state.last_totp_step is None or step > state.last_totp_step)
-                if phone_ok and fresh and step is not None:
+                if phone_ok and key is not None and fresh and step is not None:
                     state.failed_attempts, state.locked_until, state.last_totp_step = 0, None, step
                     grant = await self._bind_device(db, device_name, now)
                 else:
@@ -135,6 +141,15 @@ class FinanceApiAuth:
             raise failure
         logger.info("Finance API login", outcome="success", device_id=grant.device_id)
         return grant
+
+    async def _authenticator_key(self, db: AsyncSession) -> bytes | None:
+        """Rahasia authenticator pemilik, atau None jika belum dipasang lewat `!cashflow`."""
+        authenticator = await db.scalar(
+            select(FinanceApiAuthenticatorModel).where(FinanceApiAuthenticatorModel.id == _AUTHENTICATOR_ID)
+        )
+        if authenticator is None or authenticator.owner_jid != self._owner_jid:
+            return None
+        return decode_secret(authenticator.secret)
 
     async def _lock_state(self, db: AsyncSession) -> FinanceApiLoginStateModel:
         await db.execute(

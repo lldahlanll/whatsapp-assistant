@@ -9,7 +9,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from tests.pg import reader_url, setup_finance_reader
+from tests.pg import reader_url, run_sql, setup_finance_reader
 from whatsapp_platform.features.finance.service import FinanceService
 from whatsapp_platform.finance_api.app import create_app
 from whatsapp_platform.finance_api.settings import FinanceApiSettings
@@ -40,8 +40,17 @@ class FakeClock:
 
 
 def make_settings(database_url: str) -> FinanceApiSettings:
-    return FinanceApiSettings(
-        database_url=database_url, owner_jid=OWNER, owner_phone=OWNER_PHONE, totp_secret=TOTP_SECRET
+    return FinanceApiSettings(database_url=database_url, owner_jid=OWNER, owner_phone=OWNER_PHONE)
+
+
+async def seed_authenticator(pg_url: str, secret: str = TOTP_SECRET, owner_jid: str = OWNER) -> None:
+    """Authenticator yang sudah terpasang, seperti setelah pemasangan lewat `!cashflow`."""
+    values = f"(1, '{owner_jid}', '{secret}', now())"  # nilai khusus test, bukan masukan pengguna
+    await run_sql(
+        pg_url,
+        "INSERT INTO finance_api_authenticator (id, owner_jid, secret, enrolled_at) VALUES "  # noqa: S608
+        + values
+        + " ON CONFLICT (id) DO UPDATE SET owner_jid = EXCLUDED.owner_jid, secret = EXCLUDED.secret",
     )
 
 
@@ -59,6 +68,7 @@ async def sign_in(client: AsyncClient, clock: FakeClock) -> dict:
 def api_db_url(pg_url: str, tmp_path: Path) -> str:
     result = setup_finance_reader(pg_url, tmp_path)
     assert result.returncode == 0, result.stderr
+    asyncio.run(seed_authenticator(pg_url))
     return reader_url(pg_url)
 
 

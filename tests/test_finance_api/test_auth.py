@@ -6,7 +6,7 @@ import pytest
 from httpx import AsyncClient
 from structlog.testing import capture_logs
 
-from tests.test_finance_api.conftest import OWNER_PHONE, FakeClock, MakeClient, sign_in
+from tests.test_finance_api.conftest import OWNER_PHONE, FakeClock, MakeClient, seed_authenticator, sign_in
 
 PHONE = "081234567890"
 
@@ -253,6 +253,35 @@ async def test_session_endpoints_need_a_token(guest, method: str, path: str) -> 
         assert (response.status_code, response.json()["error"]["code"]) == (401, "unauthorized")
 
 
+async def test_login_without_an_enrolled_authenticator_is_invalid(guest, clock, pg_url) -> None:
+    from tests.pg import run_sql
+
+    await run_sql(pg_url, "DELETE FROM finance_api_authenticator")
+
+    response = await _login(guest, clock)
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+    assert await run_sql(pg_url, "SELECT failed_attempts FROM finance_api_login_state") == 1
+
+
+async def test_authenticator_of_another_jid_is_not_accepted(guest, clock, pg_url) -> None:
+    await seed_authenticator(pg_url, owner_jid="628999@s.whatsapp.net")
+
+    response = await _login(guest, clock)
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+
+
+def test_manage_has_no_authenticator_command() -> None:
+    from whatsapp_platform.finance_api import manage
+
+    assert not hasattr(manage, "setup_authenticator")
+    with pytest.raises(SystemExit):
+        manage.main(["authenticator"])
+
+
 # ── Log dan penyimpanan ──────────────────────────────────────────────────────
 
 
@@ -292,7 +321,6 @@ async def test_revoke_all_devices_command(guest, clock, api_db_url, monkeypatch,
         "FINANCE_API_DATABASE_URL": api_db_url,
         "FINANCE_API_OWNER_JID": "628111@s.whatsapp.net",
         "FINANCE_API_OWNER_PHONE": OWNER_PHONE,
-        "FINANCE_API_TOTP_SECRET": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
     }.items():
         monkeypatch.setenv(name, value)
 

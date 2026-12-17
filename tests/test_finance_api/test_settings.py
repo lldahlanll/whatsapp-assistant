@@ -8,7 +8,6 @@ VALID = {
     "FINANCE_API_DATABASE_URL": "postgresql+asyncpg://finance_reader:Rahasia123@db:5432/whatsapp",
     "FINANCE_API_OWNER_JID": "6281234567890@s.whatsapp.net",
     "FINANCE_API_OWNER_PHONE": "6281234567890",
-    "FINANCE_API_TOTP_SECRET": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
 }
 
 
@@ -25,9 +24,15 @@ def test_valid_settings(env) -> None:
     env()
     settings = load_settings()
     assert settings.owner_jid == VALID["FINANCE_API_OWNER_JID"]
-    assert len(settings.totp_key) == 20
     assert "Rahasia123" not in repr(settings)
-    assert "JBSWY3DP" not in repr(settings)
+
+
+def test_old_authenticator_secret_setting_is_ignored(env, monkeypatch) -> None:
+    """Rahasia authenticator kini di database; baris lama di .env.finance-api tidak mengganggu."""
+    env()
+    monkeypatch.setenv("FINANCE_API_TOTP_SECRET", "bukan-rahasia-yang-sah")
+    settings = load_settings()
+    assert not hasattr(settings, "totp_secret")
 
 
 @pytest.mark.parametrize(
@@ -40,9 +45,6 @@ def test_valid_settings(env) -> None:
         ("FINANCE_API_OWNER_PHONE", ""),
         ("FINANCE_API_OWNER_PHONE", "081234567890"),
         ("FINANCE_API_OWNER_PHONE", "+6281234567890"),
-        ("FINANCE_API_TOTP_SECRET", ""),
-        ("FINANCE_API_TOTP_SECRET", "Rahasia123"),
-        ("FINANCE_API_TOTP_SECRET", "JBSWY3DP"),
         ("FINANCE_API_OWNER_JID", ""),
         ("FINANCE_API_OWNER_JID", "081234567890"),
     ],

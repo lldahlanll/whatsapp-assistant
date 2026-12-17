@@ -126,7 +126,7 @@ def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _no
     """Aplikasi siap pakai. Koneksi database baru dibuka saat pertama dipakai, jadi boleh menyala duluan."""
     engine, session_factory = create_engine_and_session_factory(settings.database_url.get_secret_value())
     repo = SQLAlchemyFinanceRepository(session_factory)
-    auth = FinanceApiAuth(session_factory, settings.owner_phone, settings.totp_key, clock)
+    auth = FinanceApiAuth(session_factory, settings.owner_phone, settings.owner_jid, clock)
     owner = settings.owner_jid
 
     @asynccontextmanager

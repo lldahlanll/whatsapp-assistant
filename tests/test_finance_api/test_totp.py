@@ -1,12 +1,10 @@
 """Kode authenticator sesuai RFC 6238, dan perintah pembuat rahasianya."""
 
-import io
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from whatsapp_platform.finance_api import manage
 from whatsapp_platform.finance_api.totp import (
     InvalidSecretError,
     code_at,
@@ -66,22 +64,3 @@ def test_provisioning_uri_has_no_phone_number() -> None:
         "digits": ["6"],
         "period": ["30"],
     }
-
-
-def test_authenticator_command_prints_the_setting_after_a_valid_code() -> None:
-    moment = datetime.fromtimestamp(1234567890, UTC)
-    out = io.StringIO()
-    answers = iter(["000000", "005924"])
-    assert manage.setup_authenticator(lambda _: next(answers), out, lambda: moment, RFC_SECRET) == 0
-    text = out.getvalue()
-    assert "█" in text or "▀" in text  # QR di terminal
-    assert "GEZD GNBV GY3T QOJQ" in text
-    assert "Kode tidak cocok" in text
-    assert text.rstrip().endswith(f"FINANCE_API_TOTP_SECRET={RFC_SECRET}")
-
-
-def test_authenticator_command_gives_up_without_printing_the_setting() -> None:
-    moment = datetime.fromtimestamp(1234567890, UTC)
-    out = io.StringIO()
-    assert manage.setup_authenticator(lambda _: "000000", out, lambda: moment, RFC_SECRET) == 1
-    assert "FINANCE_API_TOTP_SECRET=" not in out.getvalue()
