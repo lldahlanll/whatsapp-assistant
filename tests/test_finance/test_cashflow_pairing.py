@@ -180,3 +180,39 @@ async def test_other_jid_is_treated_as_not_enrolled(service, async_db_session_fa
 
     assert reply.outcome is PairingOutcome.CODE
     assert (await service.cancel_reset(OTHER)).outcome is PairingOutcome.NOTHING_TO_CANCEL
+
+
+async def _pair_open(factory, jid: str = OWNER) -> str:
+    """Tandai kode aktif sebagai sudah ditukar di aplikasi (seperti /v1/auth/pairing), dengan rahasia tertunda."""
+    async with factory() as db, db.begin():
+        row = await db.scalar(select(FinanceApiPairingModel).where(FinanceApiPairingModel.used_at.is_(None)))
+        row.used_at = row.created_at
+        row.pending_secret = "RAHASIA"  # noqa: S105 - rahasia khusus test
+        row.enrollment_token_hash = "h-" + row.id
+        row.enrollment_expires_at = row.created_at + timedelta(minutes=10)
+        return row.id
+
+
+async def test_cancel_voids_an_offer_already_exchanged_in_the_app(service, async_db_session_factory, clock) -> None:
+    await _enroll(async_db_session_factory, clock)
+    await service.request_reset(OWNER)
+    clock.advance(hours=24)
+    await service.request_code(OWNER)
+    await _pair_open(async_db_session_factory)
+
+    assert (await service.cancel_reset(OWNER)).outcome is PairingOutcome.RESET_CANCELLED
+
+    [row] = await _pairings(async_db_session_factory)
+    assert row.cancelled_at == clock()
+    assert row.pending_secret is None
+
+
+async def test_new_code_voids_an_offer_in_flight(service, async_db_session_factory, clock) -> None:
+    await service.request_code(OWNER)
+    await _pair_open(async_db_session_factory)
+
+    await service.request_code(OWNER)
+
+    first, _ = await _pairings(async_db_session_factory)
+    assert first.cancelled_at == clock()
+    assert first.pending_secret is None

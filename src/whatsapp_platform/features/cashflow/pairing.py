@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 import structlog
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from whatsapp_platform.infrastructure.database.models import FinanceApiAuthenticatorModel, FinanceApiPairingModel
@@ -43,6 +43,12 @@ class PairingReply:
     outcome: PairingOutcome
     code: str | None = None
     available_at: datetime | None = None
+
+
+def reset_matured(authenticator: FinanceApiAuthenticatorModel, now: datetime) -> bool:
+    """Authenticator ini boleh diganti sekarang: permintaan ganti 24 sampai 72 jam lalu."""
+    requested = _active_reset(authenticator, now)
+    return requested is not None and now >= requested + RESET_DELAY
 
 
 def _active_reset(authenticator: FinanceApiAuthenticatorModel | None, now: datetime) -> datetime | None:
@@ -87,7 +93,7 @@ class CashflowPairingService:
                 reply = PairingReply(PairingOutcome.NOTHING_TO_CANCEL)
             else:
                 authenticator.reset_requested_at = None
-                await self._cancel_unused(db, jid, now)
+                await self._cancel_open(db, jid, now)
                 reply = PairingReply(PairingOutcome.RESET_CANCELLED)
         return self._logged(reply)
 
@@ -127,7 +133,7 @@ class CashflowPairingService:
         )
         if (recent or 0) >= MAX_CODES_PER_HOUR:
             return PairingReply(PairingOutcome.TOO_MANY)
-        await self._cancel_unused(db, jid, now)
+        await self._cancel_open(db, jid, now)
         code = f"{secrets.randbelow(10**6):06d}"
         await db.execute(
             insert(FinanceApiPairingModel).values(
@@ -141,13 +147,14 @@ class CashflowPairingService:
         return PairingReply(PairingOutcome.CODE, code=code)
 
     @staticmethod
-    async def _cancel_unused(db: AsyncSession, jid: str, now: datetime) -> None:
+    async def _cancel_open(db: AsyncSession, jid: str, now: datetime) -> None:
+        """Batalkan kode yang belum dipakai dan penawaran yang sudah ditukar di aplikasi tetapi belum dipasang."""
         await db.execute(
             update(FinanceApiPairingModel)
             .where(FinanceApiPairingModel.jid == jid)
-            .where(FinanceApiPairingModel.used_at.is_(None))
             .where(FinanceApiPairingModel.cancelled_at.is_(None))
-            .values(cancelled_at=now)
+            .where(or_(FinanceApiPairingModel.used_at.is_(None), FinanceApiPairingModel.pending_secret.is_not(None)))
+            .values(cancelled_at=now, pending_secret=None)
         )
 
     @staticmethod

@@ -81,7 +81,18 @@ async def test_messages_for_request_code(handler, service, reply, expected) -> N
 
     service.request_code.assert_awaited_once_with(SENDER)
     assert _reply(ctx) == expected
-    ctx.send_message_uc.execute.assert_awaited_once_with(SENDER, expected)
+    assert ctx.send_message_uc.execute.call_args[0][0] == SENDER
+
+
+async def test_code_is_never_kept_in_the_chat_history(handler, service) -> None:
+    service.request_code.return_value = PairingReply(PairingOutcome.CODE, code="482913")
+    ctx = _ctx("!cashflow")
+
+    await handler.handle(ctx)
+
+    stored = ctx.send_message_uc.execute.call_args.kwargs["stored_text"]
+    assert "482" not in stored and "913" not in stored
+    assert stored.startswith("Kode pemasangan Cashflow:")
 
 
 async def test_ganti_requests_a_reset(handler, service) -> None:

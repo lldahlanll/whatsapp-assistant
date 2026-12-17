@@ -17,6 +17,7 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from whatsapp_platform.features.cashflow.pairing import reset_matured
 from whatsapp_platform.finance_api.totp import decode_secret, matching_step, new_secret, provisioning_uri
 from whatsapp_platform.infrastructure.database.models import (
     FinanceApiAuthenticatorModel,
@@ -226,9 +227,11 @@ class FinanceApiAuth:
                 if (
                     pairing is None
                     or pairing.jid != self._owner_jid
+                    or pairing.cancelled_at is not None
                     or pairing.pending_secret is None
                     or pairing.enrollment_expires_at is None
                     or pairing.enrollment_expires_at <= now
+                    or not await self._replacement_allowed(db, now)
                 ):
                     # Token 256 bit tidak bisa ditebak, jadi tidak dihitung sebagai percobaan salah.
                     failure = EnrollmentExpiredError()
@@ -259,6 +262,14 @@ class FinanceApiAuth:
                         )
                         pairing.pending_secret = None
                         pairing.enrollment_expires_at = now
+                        # Penawaran lain yang masih hidup tidak boleh mengganti authenticator ini tanpa jeda.
+                        await db.execute(
+                            update(FinanceApiPairingModel)
+                            .where(FinanceApiPairingModel.jid == self._owner_jid)
+                            .where(FinanceApiPairingModel.id != pairing.id)
+                            .where(FinanceApiPairingModel.cancelled_at.is_(None))
+                            .values(cancelled_at=now, pending_secret=None)
+                        )
                         state.failed_attempts, state.locked_until, state.last_totp_step = 0, None, step
                         grant = await self._bind_device(db, device_name, now)
         if failure is not None:
@@ -266,6 +277,19 @@ class FinanceApiAuth:
             raise failure
         logger.info("Finance API enrollment", outcome="enrolled", device_id=grant.device_id)
         return grant
+
+    async def _replacement_allowed(self, db: AsyncSession, now: datetime) -> bool:
+        """Belum ada authenticator pemilik, atau permintaan gantinya sudah 24 jam (dan belum 72 jam).
+
+        Bot sudah memeriksa ini sebelum memberi kode; diperiksa lagi di sini supaya jeda 24 jam tetap berlaku
+        walaupun ada kode yang lolos.
+        """
+        authenticator = await db.scalar(
+            select(FinanceApiAuthenticatorModel).where(FinanceApiAuthenticatorModel.id == _AUTHENTICATOR_ID)
+        )
+        if authenticator is None or authenticator.owner_jid != self._owner_jid:
+            return True
+        return reset_matured(authenticator, now)
 
     async def _authenticator_key(self, db: AsyncSession) -> bytes | None:
         """Rahasia authenticator pemilik, atau None jika belum dipasang lewat `!cashflow`."""

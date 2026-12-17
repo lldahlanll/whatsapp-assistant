@@ -1,5 +1,6 @@
 """Memasang authenticator dari aplikasi dengan kode dari bot (`!cashflow`)."""
 
+from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -253,3 +254,60 @@ async def test_only_hashes_of_pairing_codes_and_enrollment_tokens_are_stored(gue
     assert code not in stored
     assert offer["enrollment_token"] not in stored
     assert stored.endswith("-"), "rahasia tertunda dihapus setelah dipasang"
+
+
+async def _extra_offer(pg_url: str, token_hash: str, secret: str = TOTP_SECRET) -> None:
+    """Penawaran kedua yang masih hidup, seperti bila bot pernah memberi dua kode yang sama-sama ditukar."""
+    await run_sql(
+        pg_url,
+        "INSERT INTO finance_api_pairings (id, jid, code_hash, created_at, expires_at, used_at, "  # noqa: S608
+        "enrollment_token_hash, pending_secret, enrollment_expires_at) VALUES ('extra', "
+        + f"'{OWNER}', 'x', now(), now(), now(), '{token_hash}', '{secret}', now() + interval '1 day')",
+    )
+
+
+@pytest.mark.usefixtures("unenrolled")
+async def test_enrolling_voids_every_other_offer(guest, bot, clock, pg_url) -> None:
+    from whatsapp_platform.shared.utils.hashing import sha256_hex
+
+    offer = await _offer(guest, bot)
+    await _extra_offer(pg_url, sha256_hex("token-kedua"))
+    assert (await _enroll(guest, offer["enrollment_token"], _totp(offer["secret"], clock))).status_code == 200
+    clock.advance(seconds=30)
+
+    second = await _enroll(guest, "token-kedua", _totp(TOTP_SECRET, clock))
+
+    assert second.status_code == 401
+    assert _error(second) == "enrollment_expired"
+
+
+async def test_cancel_after_pairing_stops_the_replacement(guest, bot, clock) -> None:
+    await bot.request_reset(OWNER)
+    clock.advance(hours=24)
+    offer = await _offer(guest, bot)
+
+    await bot.cancel_reset(OWNER)
+
+    response = await _enroll(guest, offer["enrollment_token"], _totp(offer["secret"], clock))
+    assert response.status_code == 401
+    assert _error(response) == "enrollment_expired"
+    clock.advance(seconds=30)
+    assert (await _login(guest, _totp(TOTP_SECRET, clock))).status_code == 200, "authenticator lama tetap"
+
+
+@pytest.mark.parametrize("requested_hours_ago", [None, 23, 72])
+async def test_replacing_an_authenticator_needs_a_matured_reset(
+    guest, clock, pg_url, requested_hours_ago: int | None
+) -> None:
+    """finance-api tidak hanya percaya bot: tanpa permintaan ganti 24 sampai 72 jam lalu, pemasangan ditolak."""
+    from whatsapp_platform.shared.utils.hashing import sha256_hex
+
+    if requested_hours_ago is not None:
+        requested = clock.now - timedelta(hours=requested_hours_ago)
+        await run_sql(pg_url, f"UPDATE finance_api_authenticator SET reset_requested_at = '{requested.isoformat()}'")  # noqa: S608
+    await _extra_offer(pg_url, sha256_hex("token-palsu"), secret="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+
+    response = await _enroll(guest, "token-palsu", _totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", clock))
+
+    assert response.status_code == 401
+    assert _error(response) == "enrollment_expired"

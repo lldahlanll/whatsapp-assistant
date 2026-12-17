@@ -30,8 +30,14 @@ class SendMessageUseCase:
         self.event_bus = event_bus
 
     async def execute(
-        self, to_jid_str: str, text: str, quoted: Any | None = None
+        self,
+        to_jid_str: str,
+        text: str,
+        quoted: Any | None = None,
+        stored_text: str | None = None,
     ) -> Message:
+        """Kirim ``text``. ``stored_text``, jika ada, menggantikan isi yang disimpan di riwayat dan dikirim ke
+        event (mis. kode sekali pakai yang tidak boleh tersimpan atau terbaca AI)."""
         jid = JID.parse(to_jid_str)
         msg_id = await self.gateway.send_text(jid, text, quoted=quoted)
 
@@ -39,7 +45,7 @@ class SendMessageUseCase:
             id=msg_id or str(uuid.uuid4()),
             chat_jid=jid,
             sender_jid=JID.parse("me@s.whatsapp.net"),
-            content=TextContent(text=text),
+            content=TextContent(text=text if stored_text is None else stored_text),
             direction=MessageDirection.OUTBOUND,
             status=MessageStatus.SENT,
             timestamp=datetime.now(UTC),

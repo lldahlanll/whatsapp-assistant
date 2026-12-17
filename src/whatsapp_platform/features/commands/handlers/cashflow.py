@@ -64,4 +64,10 @@ class CashflowCommandHandler(BaseCommandHandler):
             reply = await self._service.cancel_reset(jid)
         else:
             reply = await self._service.request_code(jid)
-        await ctx.reply(_message(reply, ctx.command.prefix))
+        text = _message(reply, ctx.command.prefix)
+        if reply.code is None:
+            await ctx.reply(text)
+            return
+        # Kode hanya ada di chat WhatsApp: riwayat pesan bot (yang juga dibaca AI) menyimpan versi tersamar.
+        stored = text.replace(f"{reply.code[:3]} {reply.code[3:]}", "••• •••")
+        await ctx.send_message_uc.execute(str(ctx.message.chat_jid), text, stored_text=stored)

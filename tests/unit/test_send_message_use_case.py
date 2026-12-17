@@ -27,3 +27,21 @@ async def test_send_message_use_case_calls_gateway():
 
     assert msg.id == "msg-id-001"
     assert msg.is_from_me is True
+
+
+@pytest.mark.asyncio
+async def test_stored_text_replaces_what_is_saved_and_published():
+    """Kode sekali pakai dikirim ke WhatsApp, tetapi riwayat dan event hanya berisi versi tersamar."""
+    gateway = AsyncMock()
+    gateway.send_text = AsyncMock(return_value="msg-id-002")
+    repo = AsyncMock()
+    bus = AsyncMock()
+    use_case = SendMessageUseCase(gateway, repo, bus)
+
+    msg = await use_case.execute("628123456789@s.whatsapp.net", "Kode: 482 913", stored_text="Kode: ••• •••")
+
+    assert gateway.send_text.call_args[0][1] == "Kode: 482 913"
+    saved = repo.save.call_args[0][0]
+    published = bus.publish.call_args[0][0].message
+    for message in (msg, saved, published):
+        assert message.content.text == "Kode: ••• •••"

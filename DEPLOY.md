@@ -479,9 +479,15 @@ Versi sebelumnya memakai satu token. Setelah deploy versi ini, aplikasi lama tid
    docker compose --profile finance-api up -d --no-deps --no-build --force-recreate finance-api
    ```
 
-Jika sebelumnya authenticator sudah dibuat lewat terminal, authenticator itu tidak berlaku lagi. Pasang ulang sekali
-lewat `!cashflow` (tanpa jeda 24 jam, karena database belum menyimpan authenticator), lalu hapus entri Cashflow lama di
-Google Authenticator.
+### Memperbarui dari versi authenticator lewat terminal
+
+Jika server sudah memakai `FINANCE_API_TOTP_SECRET`, authenticator itu tidak berlaku lagi setelah deploy versi ini:
+
+1. Jalankan `./scripts/setup_finance_reader.sh` lagi. **Wajib:** tanpa ini akun database tidak boleh membaca tabel
+   authenticator yang baru, dan semua login gagal.
+2. Hapus `FINANCE_API_TOTP_SECRET` dari `.env.finance-api`, lalu buat ulang container dengan perintah di atas.
+3. Pasang ulang sekali lewat `!cashflow` seperti langkah 5 (tanpa jeda 24 jam, karena database belum menyimpan
+   authenticator), lalu hapus entri Cashflow lama di Google Authenticator.
 
 ### Mematikan API
 

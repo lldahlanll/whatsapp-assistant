@@ -98,10 +98,10 @@ Container terpisah untuk aplikasi HP, dengan file sendiri: `.env.finance-api`. P
 | `FINANCE_API_DATABASE_URL` | Harus memakai akun `finance_reader` yang dibuat `scripts/setup_finance_reader.sh` |
 | `FINANCE_API_OWNER_JID` | Pemilik data, misalnya `6281234567890@s.whatsapp.net`. Hanya JID ini yang bisa memasang authenticator lewat `!cashflow` |
 | `FINANCE_API_OWNER_PHONE` | Nomor untuk login aplikasi, angka saja dengan kode negara, misalnya `6281234567890` |
+| `APP_TIMEZONE` | Harus sama dengan bot (default `Asia/Jakarta`) |
 
 Tidak ada rahasia authenticator di file ini: authenticator dipasang dari aplikasi dengan kode dari bot (`!cashflow`)
 dan disimpan di database (lihat [desain pemasangan](superpowers/specs/2026-12-17-finance-api-authenticator-setup-design.md)).
-| `APP_TIMEZONE` | Harus sama dengan bot (default `Asia/Jakarta`) |
 
 Aplikasi masuk dengan nomor dan kode authenticator, lalu memakai token akses yang berakhir setelah 5 menit diam atau
 30 menit (lihat [desain login](superpowers/specs/2026-12-17-finance-api-login-design.md)). Data hanya bisa dibaca
