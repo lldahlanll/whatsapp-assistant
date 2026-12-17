@@ -5,7 +5,6 @@ SHA-256. Akun finance_reader hanya-baca secara bawaan; transaksi di sini membuka
 dan hak akses database hanya mengizinkan tulisan ke tiga tabel finance_api_*.
 """
 
-import hashlib
 import secrets
 import uuid
 from collections.abc import Callable
@@ -24,6 +23,7 @@ from whatsapp_platform.infrastructure.database.models import (
     FinanceApiLoginStateModel,
     FinanceApiSessionModel,
 )
+from whatsapp_platform.shared.utils.hashing import sha256_hex
 
 logger = structlog.get_logger()
 
@@ -80,10 +80,6 @@ def normalize_phone(raw: str) -> str | None:
     if not phonenumbers.is_possible_number(number):
         return None
     return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164).lstrip("+")
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _new_token() -> str:
@@ -159,7 +155,7 @@ class FinanceApiAuth:
         await db.execute(
             insert(FinanceApiDeviceModel).values(
                 id=device_id,
-                token_hash=_hash(device_token),
+                token_hash=sha256_hex(device_token),
                 name=device_name.strip()[:60],
                 created_at=now,
                 last_used_at=now,
@@ -177,7 +173,7 @@ class FinanceApiAuth:
             await _writable(db)
             device = await db.scalar(
                 select(FinanceApiDeviceModel)
-                .where(FinanceApiDeviceModel.token_hash == _hash(device_token))
+                .where(FinanceApiDeviceModel.token_hash == sha256_hex(device_token))
                 .where(FinanceApiDeviceModel.revoked_at.is_(None))
                 .with_for_update()
             )
@@ -200,7 +196,7 @@ class FinanceApiAuth:
             insert(FinanceApiSessionModel).values(
                 id=str(uuid.uuid4()),
                 device_id=device_id,
-                token_hash=_hash(access_token),
+                token_hash=sha256_hex(access_token),
                 created_at=now,
                 last_seen_at=now,
             )
@@ -267,7 +263,7 @@ class FinanceApiAuth:
         result = await db.execute(
             select(FinanceApiSessionModel, FinanceApiDeviceModel)
             .join(FinanceApiDeviceModel, FinanceApiDeviceModel.id == FinanceApiSessionModel.device_id)
-            .where(FinanceApiSessionModel.token_hash == _hash(access_token))
+            .where(FinanceApiSessionModel.token_hash == sha256_hex(access_token))
             .with_for_update(of=FinanceApiSessionModel)
         )
         row = result.first()

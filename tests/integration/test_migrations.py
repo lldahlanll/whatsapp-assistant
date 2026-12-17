@@ -15,8 +15,8 @@ from tests.pg import run_sql
 from whatsapp_platform.infrastructure.database.base import Base, create_engine_and_session_factory
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-HEAD = "q1a2b3c4d5e6"
-HEAD = "q1a2b3c4d5e6"
+HEAD = "r1a2b3c4d5e6"
+HEAD = "r1a2b3c4d5e6"
 
 
 @pytest.fixture

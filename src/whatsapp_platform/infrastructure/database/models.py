@@ -222,6 +222,39 @@ class FinanceApiLoginStateModel(Base):
     last_totp_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+class FinanceApiAuthenticatorModel(Base):
+    """Satu baris (id=1): authenticator yang terpasang untuk aplikasi Cashflow."""
+
+    __tablename__ = "finance_api_authenticator"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    owner_jid: Mapped[str] = mapped_column(SafeString(64), nullable=False)
+    # Rahasia TOTP (base32). Siapa pun yang bisa membaca database ini sudah bisa membaca data keuangannya.
+    secret: Mapped[str] = mapped_column(SafeString(64), nullable=False)
+    enrolled_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    # Permintaan ganti authenticator lewat `!cashflow ganti`; kode baru boleh diminta 24 jam setelahnya.
+    reset_requested_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class FinanceApiPairingModel(Base):
+    """Kode pemasangan dari bot (`!cashflow`), lalu rahasia tertunda sampai kode TOTP pertama cocok."""
+
+    __tablename__ = "finance_api_pairings"
+    __table_args__ = (Index("ix_finance_api_pairings_jid", "jid"),)
+
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    jid: Mapped[str] = mapped_column(SafeString(64), nullable=False)
+    # SHA-256 kode 6 angka; kodenya sendiri hanya ada di chat WhatsApp.
+    code_hash: Mapped[str] = mapped_column(SafeString(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    enrollment_token_hash: Mapped[str | None] = mapped_column(SafeString(64), nullable=True, unique=True)
+    pending_secret: Mapped[str | None] = mapped_column(SafeString(64), nullable=True)
+    enrollment_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
 class ScheduledTaskModel(Base):
     """Pengingat & laporan terjadwal yang dikirim bot secara proaktif."""
 

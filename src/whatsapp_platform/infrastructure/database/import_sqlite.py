@@ -44,7 +44,15 @@ AI_TABLES = {
     "ai_user_memory": "user_memory",
 }
 # Tabel yang lahir setelah pindah ke PostgreSQL: tidak ada di SQLite, dan mulai kosong.
-POSTGRES_ONLY_TABLES = frozenset({"finance_api_devices", "finance_api_sessions", "finance_api_login_state"})
+POSTGRES_ONLY_TABLES = frozenset(
+    {
+        "finance_api_devices",
+        "finance_api_sessions",
+        "finance_api_login_state",
+        "finance_api_authenticator",
+        "finance_api_pairings",
+    }
+)
 _CENT = Decimal("0.01")
 # SQLite menyimpan uang sebagai REAL; selisih sekecil ini hanya derau pembulatan, bukan nominal.
 _FLOAT_NOISE = Decimal("0.001")

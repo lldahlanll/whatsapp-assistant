@@ -10,6 +10,7 @@ from tests.pg import reader_url, run_sql, setup_finance_reader
 
 FINANCE_TABLES = ("finance_accounts", "finance_categories", "finance_transactions", "finance_budgets")
 LOGIN_TABLES = ("finance_api_devices", "finance_api_sessions", "finance_api_login_state")
+SETUP_TABLES = ("finance_api_authenticator", "finance_api_pairings")
 
 
 async def test_reader_can_only_read_finance_tables(pg_url: str, tmp_path: Path) -> None:
@@ -21,7 +22,7 @@ async def test_reader_can_only_read_finance_tables(pg_url: str, tmp_path: Path) 
     everything = await run_sql(
         pg_url, "SELECT string_agg(tablename, ',') FROM pg_tables WHERE schemaname = 'public'"
     )
-    others = set(everything.split(",")) - set(FINANCE_TABLES) - set(LOGIN_TABLES)
+    others = set(everything.split(",")) - set(FINANCE_TABLES) - set(LOGIN_TABLES) - set(SETUP_TABLES)
     assert {"whatsapp_messages", "ai_user_memory", "finance_audit_log"} <= others
     for table in others:
         with pytest.raises(DBAPIError, match="permission denied"):
@@ -75,9 +76,11 @@ async def test_rerun_removes_extra_privileges(pg_url: str, tmp_path: Path) -> No
         "SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name) "
         "FROM information_schema.role_table_grants WHERE grantee = 'finance_reader'",
     )
-    expected = [f"{t}:SELECT" for t in FINANCE_TABLES] + [
-        f"{t}:{p}" for t in LOGIN_TABLES for p in ("INSERT", "SELECT", "UPDATE")
-    ]
+    expected = (
+        [f"{t}:SELECT" for t in FINANCE_TABLES]
+        + [f"{t}:{p}" for t in (*LOGIN_TABLES, "finance_api_authenticator") for p in ("INSERT", "SELECT", "UPDATE")]
+        + ["finance_api_pairings:SELECT", "finance_api_pairings:UPDATE"]
+    )
     assert sorted(granted.split(",")) == sorted(expected)
 
 
@@ -109,6 +112,38 @@ async def test_login_tables_are_writable_only_in_an_explicit_write_transaction(p
             await conn.execute(insert)
             await conn.execute("UPDATE finance_api_login_state SET failed_attempts = 1")
         for sql in ("DELETE FROM finance_api_login_state", "TRUNCATE finance_api_devices"):
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with conn.transaction():
+                    await conn.execute("SET TRANSACTION READ WRITE")
+                    await conn.execute(sql)
+    finally:
+        await conn.close()
+
+
+async def test_reader_can_finish_pairing_but_not_create_codes(pg_url: str, tmp_path: Path) -> None:
+    setup_finance_reader(pg_url, tmp_path)
+    await run_sql(
+        pg_url,
+        "INSERT INTO finance_api_pairings (id, jid, code_hash, created_at, expires_at) "
+        "VALUES ('p1', '628111@s.whatsapp.net', 'h', now(), now())",
+    )
+    conn = await asyncpg.connect(reader_url(pg_url).replace("+asyncpg", ""))
+    try:
+        async with conn.transaction():
+            await conn.execute("SET TRANSACTION READ WRITE")
+            await conn.execute("UPDATE finance_api_pairings SET used_at = now()")
+            await conn.execute(
+                "INSERT INTO finance_api_authenticator (id, owner_jid, secret, enrolled_at) "
+                "VALUES (1, '628111@s.whatsapp.net', 'S', now())"
+            )
+            await conn.execute("UPDATE finance_api_authenticator SET reset_requested_at = NULL")
+        refused = (
+            "INSERT INTO finance_api_pairings (id, jid, code_hash, created_at, expires_at) "
+            "VALUES ('p2', 'x', 'h', now(), now())",
+            "DELETE FROM finance_api_pairings",
+            "DELETE FROM finance_api_authenticator",
+        )
+        for sql in refused:
             with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 async with conn.transaction():
                     await conn.execute("SET TRANSACTION READ WRITE")

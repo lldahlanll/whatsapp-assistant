@@ -119,6 +119,10 @@ def test_every_application_table_is_imported() -> None:
     assert set(EXPECTED) == set(Base.metadata.tables) - POSTGRES_ONLY_TABLES
 
 
+def test_app_login_tables_are_never_imported() -> None:
+    assert {"finance_api_authenticator", "finance_api_pairings"} <= POSTGRES_ONLY_TABLES
+
+
 async def test_imports_every_row(sources, pg_url, async_db_session_factory, capsys) -> None:
     assert await import_sqlite(*sources, pg_url) == EXPECTED
     assert await _target_counts(pg_url) == EXPECTED
