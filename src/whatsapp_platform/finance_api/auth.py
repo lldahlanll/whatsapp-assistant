@@ -454,12 +454,13 @@ class FinanceApiAuth:
         now = self._clock()
         async with self._sessions() as db, db.begin():
             await _writable(db)
-            result = await db.execute(
+            updated = await db.scalar(
                 update(FinanceApiAuthenticatorModel)
                 .where(FinanceApiAuthenticatorModel.id == _AUTHENTICATOR_ID)
                 .values(reset_requested_at=now - RESET_DELAY)
+                .returning(FinanceApiAuthenticatorModel.id)
             )
-        approved = result.rowcount > 0
+        approved = updated is not None
         logger.info("Finance API authenticator reset approved", approved=approved)
         return approved
 
