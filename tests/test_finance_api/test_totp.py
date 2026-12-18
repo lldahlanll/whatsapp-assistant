@@ -55,11 +55,11 @@ def test_bad_secrets_are_refused(secret: str) -> None:
 
 def test_provisioning_uri_has_no_phone_number() -> None:
     uri = urlparse(provisioning_uri(RFC_SECRET))
-    assert (uri.scheme, uri.netloc, uri.path) == ("otpauth", "totp", "/Cashflow:pemilik")
+    assert (uri.scheme, uri.netloc, uri.path) == ("otpauth", "totp", "/Fluxa:pemilik")
     query = parse_qs(uri.query)
     assert query == {
         "secret": [RFC_SECRET],
-        "issuer": ["Cashflow"],
+        "issuer": ["Fluxa"],
         "algorithm": ["SHA1"],
         "digits": ["6"],
         "period": ["30"],

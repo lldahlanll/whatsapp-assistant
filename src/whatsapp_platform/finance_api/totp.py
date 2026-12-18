@@ -12,7 +12,7 @@ from urllib.parse import quote, urlencode
 STEP_SECONDS = 30
 DIGITS = 6
 SECRET_BYTES = 20  # 160 bit, panjang yang disarankan RFC 4226
-ISSUER = "Cashflow"
+ISSUER = "Fluxa"  # nama aplikasi HP, tampil di daftar akun Google Authenticator
 
 
 class InvalidSecretError(ValueError):

@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dipasang ulang sekali.
 
 ### Changed
+- Aplikasi HP berganti nama menjadi **Fluxa**. Balasan `!cashflow` kini menulis "Kode pemasangan Fluxa", dan
+  authenticator yang baru dipasang tercatat sebagai *Fluxa* di Google Authenticator. Authenticator lama tetap bekerja
+  dengan nama Cashflow; perintah `!cashflow` tidak berubah.
 - **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib
   `postgresql+asyncpg://...`, `AI_DATABASE_PATH` dihapus, dan data AI kini satu database dengan data lain.
   Data lama dipindah dengan `python -m whatsapp_platform.infrastructure.database.import_sqlite`; langkahnya ada di

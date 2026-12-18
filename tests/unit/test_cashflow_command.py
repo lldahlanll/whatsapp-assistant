@@ -51,7 +51,7 @@ def handler(service) -> CashflowCommandHandler:
 
 def test_name_and_description(handler) -> None:
     assert handler.command_name == "cashflow"
-    assert "Cashflow" in handler.description
+    assert "Fluxa" in handler.description
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ def test_name_and_description(handler) -> None:
     [
         (
             PairingReply(PairingOutcome.CODE, code="482913"),
-            "Kode pemasangan Cashflow: 482 913\nBerlaku 10 menit. Jangan berikan ke siapa pun.",
+            "Kode pemasangan Fluxa: 482 913\nBerlaku 10 menit. Jangan berikan ke siapa pun.",
         ),
         (
             PairingReply(PairingOutcome.ALREADY_ENROLLED),
@@ -92,7 +92,7 @@ async def test_code_is_never_kept_in_the_chat_history(handler, service) -> None:
 
     stored = ctx.send_message_uc.execute.call_args.kwargs["stored_text"]
     assert "482" not in stored and "913" not in stored
-    assert stored.startswith("Kode pemasangan Cashflow:")
+    assert stored.startswith("Kode pemasangan Fluxa:")
 
 
 async def test_ganti_requests_a_reset(handler, service) -> None:

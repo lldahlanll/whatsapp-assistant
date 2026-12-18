@@ -1,4 +1,4 @@
-"""`!cashflow`: kode untuk memasang authenticator aplikasi Cashflow."""
+"""`!cashflow`: kode untuk memasang authenticator aplikasi HP Fluxa (dulu bernama Cashflow)."""
 
 from datetime import datetime
 
@@ -19,7 +19,7 @@ def _message(reply: PairingReply, prefix: str) -> str:
     match reply.outcome:
         case PairingOutcome.CODE:
             code = reply.code or ""
-            return f"Kode pemasangan Cashflow: {code[:3]} {code[3:]}\nBerlaku 10 menit. Jangan berikan ke siapa pun."
+            return f"Kode pemasangan Fluxa: {code[:3]} {code[3:]}\nBerlaku 10 menit. Jangan berikan ke siapa pun."
         case PairingOutcome.ALREADY_ENROLLED:
             return (
                 f"Authenticator sudah terpasang. Untuk menggantinya, kirim {command} ganti. "
@@ -50,7 +50,7 @@ class CashflowCommandHandler(BaseCommandHandler):
 
     @property
     def description(self) -> str:
-        return "Pasang authenticator aplikasi Cashflow (!cashflow, !cashflow ganti, !cashflow batal)"
+        return "Pasang authenticator aplikasi Fluxa (!cashflow, !cashflow ganti, !cashflow batal)"
 
     async def handle(self, ctx: CommandContext) -> None:
         if ctx.message.chat_jid.is_group:
