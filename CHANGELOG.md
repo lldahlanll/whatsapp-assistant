@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ditunda 24 jam (batalkan dengan `!cashflow batal`). Endpoint baru `POST /v1/auth/pairing` dan `/v1/auth/enroll`.
   `FINANCE_API_TOTP_SECRET` dan perintah `manage authenticator` dihapus; authenticator yang dibuat lewat terminal harus
   dipasang ulang sekali.
+- `manage ganti-authenticator`: pemilik yang bisa masuk ke server mengganti authenticator tanpa menunggu 24 jam;
+  setelahnya `!cashflow` langsung memberi kode pemasangan. Langkahnya di DEPLOY.md bagian 9.
 
 ### Changed
 - Aplikasi HP berganti nama menjadi **Fluxa**. Balasan `!cashflow` kini menulis "Kode pemasangan Fluxa", dan

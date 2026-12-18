@@ -466,6 +466,15 @@ Jika Google Authenticator ikut hilang (dan tidak dicadangkan ke akun Google), ki
 keamanan, kode baru baru bisa diminta 24 jam kemudian dengan `!cashflow`, lalu pasang seperti langkah 5. Selama
 menunggu, authenticator lama tetap berlaku. Jika Anda tidak meminta penggantian itu, kirim `!cashflow batal`.
 
+Jeda 24 jam itu menjaga dari orang yang hanya memegang WhatsApp Anda. Jika Anda bisa masuk ke server, lewati jedanya:
+
+```bash
+docker exec whatsapp-finance-api python -m whatsapp_platform.finance_api.manage ganti-authenticator
+```
+
+Setelah itu `!cashflow` langsung memberi kode pemasangan, selama 48 jam. Authenticator lama tetap berlaku sampai yang
+baru terpasang, dan `!cashflow batal` tetap membatalkan.
+
 ### Login terkunci
 
 Setiap 5 kode salah mengunci login, mulai 15 menit dan dua kali lebih lama setiap kali sampai 24 jam. Jika Anda sendiri
