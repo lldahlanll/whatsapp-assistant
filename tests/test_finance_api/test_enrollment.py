@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from structlog.testing import capture_logs
 
 from tests.pg import run_sql
-from tests.test_finance_api.conftest import OTHER, OWNER, TOTP_SECRET, FakeClock, MakeClient
+from tests.test_finance_api.conftest import OTHER, OWNER, TOTP_SECRET, FakeClock, MakeClient, manage_env
 from whatsapp_platform.features.cashflow.pairing import CashflowPairingService, PairingOutcome
 from whatsapp_platform.finance_api.totp import code_at, decode_secret, time_step
 
@@ -311,3 +311,42 @@ async def test_replacing_an_authenticator_needs_a_matured_reset(
 
     assert response.status_code == 401
     assert _error(response) == "enrollment_expired"
+
+
+# ── Ganti authenticator dari terminal server ─────────────────────────────────
+
+
+async def test_manage_command_skips_the_24_hour_wait(guest, bot, clock, api_db_url, monkeypatch, capsys) -> None:
+    """Pemilik yang memegang terminal server tidak perlu menunggu; lewat WhatsApp saja tetap 24 jam."""
+    from whatsapp_platform.finance_api import manage
+
+    manage_env(monkeypatch, api_db_url)
+    assert (await bot.request_code(OWNER)).outcome is PairingOutcome.ALREADY_ENROLLED
+
+    assert await manage.approve_authenticator_reset(clock=clock) == 0
+    assert "kirim !cashflow" in capsys.readouterr().out
+
+    offer = await _offer(guest, bot)
+    assert (await _login(guest, _totp(TOTP_SECRET, clock))).status_code == 200, "authenticator lama tetap"
+    clock.advance(seconds=30)
+    enrolled = await _enroll(guest, offer["enrollment_token"], _totp(offer["secret"], clock))
+    assert enrolled.status_code == 200, enrolled.text
+
+
+async def test_manage_reset_can_still_be_cancelled_from_whatsapp(bot, clock, api_db_url, monkeypatch) -> None:
+    from whatsapp_platform.finance_api import manage
+
+    manage_env(monkeypatch, api_db_url)
+    assert await manage.approve_authenticator_reset(clock=clock) == 0
+
+    assert (await bot.cancel_reset(OWNER)).outcome is PairingOutcome.RESET_CANCELLED
+    assert (await bot.request_code(OWNER)).outcome is PairingOutcome.ALREADY_ENROLLED
+
+
+@pytest.mark.usefixtures("unenrolled")
+async def test_manage_command_without_an_authenticator(clock, api_db_url, monkeypatch, capsys) -> None:
+    from whatsapp_platform.finance_api import manage
+
+    manage_env(monkeypatch, api_db_url)
+    assert await manage.approve_authenticator_reset(clock=clock) == 0
+    assert "Belum ada authenticator" in capsys.readouterr().out

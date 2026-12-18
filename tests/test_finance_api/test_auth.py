@@ -6,7 +6,14 @@ import pytest
 from httpx import AsyncClient
 from structlog.testing import capture_logs
 
-from tests.test_finance_api.conftest import OWNER_PHONE, FakeClock, MakeClient, seed_authenticator, sign_in
+from tests.test_finance_api.conftest import (
+    OWNER_PHONE,
+    FakeClock,
+    MakeClient,
+    manage_env,
+    seed_authenticator,
+    sign_in,
+)
 
 PHONE = "081234567890"
 
@@ -159,19 +166,10 @@ async def test_each_new_lock_lasts_twice_as_long(guest, clock) -> None:
     assert (await _fail_until_locked(guest, clock)).headers["Retry-After"] == "900"
 
 
-def _manage_env(monkeypatch, api_db_url: str) -> None:
-    for name, value in {
-        "FINANCE_API_DATABASE_URL": api_db_url,
-        "FINANCE_API_OWNER_JID": "628111@s.whatsapp.net",
-        "FINANCE_API_OWNER_PHONE": OWNER_PHONE,
-    }.items():
-        monkeypatch.setenv(name, value)
-
-
 async def test_unlock_login_command(guest, clock, api_db_url, monkeypatch, capsys) -> None:
     from whatsapp_platform.finance_api import manage
 
-    _manage_env(monkeypatch, api_db_url)
+    manage_env(monkeypatch, api_db_url)
     assert await manage.unlock_login(clock=clock) == 0
     assert "tidak sedang terkunci" in capsys.readouterr().out
 
@@ -376,7 +374,7 @@ async def test_revoke_all_devices_command(guest, clock, api_db_url, monkeypatch,
     from whatsapp_platform.finance_api import manage
 
     login = (await _login(guest, clock)).json()
-    _manage_env(monkeypatch, api_db_url)
+    manage_env(monkeypatch, api_db_url)
 
     assert await manage.revoke_devices() == 0
     assert "1 HP dicabut" in capsys.readouterr().out

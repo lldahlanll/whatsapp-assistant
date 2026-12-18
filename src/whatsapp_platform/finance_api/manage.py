@@ -1,10 +1,13 @@
-"""Perintah pemilik untuk login aplikasi Cashflow.
+"""Perintah pemilik untuk login aplikasi HP Fluxa.
 
 ``python -m whatsapp_platform.finance_api.manage cabut-perangkat``
     HP hilang: cabut semua HP yang terikat beserta sesinya, saat itu juga.
 
 ``python -m whatsapp_platform.finance_api.manage buka-kunci``
     Login terkunci karena terlalu banyak kode salah: buka sekarang dan mulai hitungan dari 0.
+
+``python -m whatsapp_platform.finance_api.manage ganti-authenticator``
+    Ganti authenticator tanpa menunggu 24 jam: setelahnya ``!cashflow`` langsung memberi kode pemasangan.
 
 Authenticator dipasang dari aplikasi dengan kode dari bot (``!cashflow``), bukan dari sini.
 """
@@ -48,14 +51,32 @@ async def unlock_login(out: TextIO | None = None, clock: Callable[[], datetime] 
     return 0
 
 
+async def approve_authenticator_reset(
+    out: TextIO | None = None, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+) -> int:
+    out = out or sys.stdout
+    if await _with_auth(lambda auth: auth.approve_authenticator_reset(), clock):
+        print(
+            "Penggantian authenticator disetujui. Dalam 48 jam, kirim !cashflow dari WhatsApp pemilik untuk kode "
+            "pemasangan. Authenticator lama tetap berlaku sampai yang baru terpasang; !cashflow batal membatalkan.",
+            file=out,
+        )
+    else:
+        print("Belum ada authenticator. Cukup kirim !cashflow ke bot untuk kode pemasangan.", file=out)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m whatsapp_platform.finance_api.manage")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("cabut-perangkat", help="cabut semua HP yang terikat (HP hilang)")
     commands.add_parser("buka-kunci", help="buka login yang terkunci karena kode salah")
+    commands.add_parser("ganti-authenticator", help="ganti authenticator tanpa menunggu 24 jam")
     args = parser.parse_args(argv)
     if args.command == "buka-kunci":
         return asyncio.run(unlock_login())
+    if args.command == "ganti-authenticator":
+        return asyncio.run(approve_authenticator_reset())
     return asyncio.run(revoke_devices())
 
 

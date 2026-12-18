@@ -54,6 +54,16 @@ async def seed_authenticator(pg_url: str, secret: str = TOTP_SECRET, owner_jid: 
     )
 
 
+def manage_env(monkeypatch, api_db_url: str) -> None:
+    """Lingkungan untuk perintah ``manage``, seperti di container finance-api."""
+    for name, value in {
+        "FINANCE_API_DATABASE_URL": api_db_url,
+        "FINANCE_API_OWNER_JID": OWNER,
+        "FINANCE_API_OWNER_PHONE": OWNER_PHONE,
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
 async def sign_in(client: AsyncClient, clock: FakeClock) -> dict:
     """Login seperti aplikasi dan pasang token aksesnya di ``client``."""
     clock.advance(seconds=30)  # kode yang sudah dipakai ditolak, jadi pakai langkah waktu baru

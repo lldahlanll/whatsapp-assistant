@@ -23,8 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ditunda 24 jam (batalkan dengan `!cashflow batal`). Endpoint baru `POST /v1/auth/pairing` dan `/v1/auth/enroll`.
   `FINANCE_API_TOTP_SECRET` dan perintah `manage authenticator` dihapus; authenticator yang dibuat lewat terminal harus
   dipasang ulang sekali.
+- `GET /v1/guides/budget`: panduan budget untuk aplikasi HP (judul, contoh perintah bot, catatan). Isinya dari server,
+  jadi panduan di aplikasi ikut berubah saat bot di-deploy.
+- `manage ganti-authenticator`: pemilik yang bisa masuk ke server mengganti authenticator tanpa menunggu 24 jam;
+  setelahnya `!cashflow` langsung memberi kode pemasangan. Langkahnya di DEPLOY.md bagian 9.
 
 ### Changed
+- Aplikasi HP berganti nama menjadi **Fluxa**. Balasan `!cashflow` kini menulis "Kode pemasangan Fluxa", dan
+  authenticator yang baru dipasang tercatat sebagai *Fluxa* di Google Authenticator. Authenticator lama tetap bekerja
+  dengan nama Cashflow; perintah `!cashflow` tidak berubah.
 - **Database bot pindah dari SQLite ke PostgreSQL 17 (BREAKING)**. `DATABASE_URL` wajib
   `postgresql+asyncpg://...`, `AI_DATABASE_PATH` dihapus, dan data AI kini satu database dengan data lain.
   Data lama dipindah dengan `python -m whatsapp_platform.infrastructure.database.import_sqlite`; langkahnya ada di

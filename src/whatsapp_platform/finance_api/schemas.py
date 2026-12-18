@@ -195,6 +195,19 @@ class Filters(BaseModel):
     categories: list[CategoryOption]
 
 
+class GuideExample(BaseModel):
+    label: str
+    command: str
+
+
+class Guide(BaseModel):
+    """Panduan singkat di aplikasi. Contohnya bisa diketuk untuk dikirim ke bot lewat WhatsApp."""
+
+    title: str
+    examples: list[GuideExample]
+    notes: list[str]
+
+
 class Health(BaseModel):
     status: str
 

@@ -17,7 +17,7 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from whatsapp_platform.features.cashflow.pairing import reset_matured
+from whatsapp_platform.features.cashflow.pairing import RESET_DELAY, reset_matured
 from whatsapp_platform.finance_api.totp import decode_secret, matching_step, new_secret, provisioning_uri
 from whatsapp_platform.infrastructure.database.models import (
     FinanceApiAuthenticatorModel,
@@ -444,6 +444,25 @@ class FinanceApiAuth:
         if newer is not None:
             raise SessionExpiredError
         logger.info("Finance API device revoked", device_id=row[1].id)
+
+    async def approve_authenticator_reset(self) -> bool:
+        """Pemilik di terminal server: ganti authenticator tanpa menunggu 24 jam.
+
+        Dicatat seolah ``!cashflow ganti`` dikirim 24 jam lalu, jadi ``!cashflow`` langsung memberi kode, kesempatannya
+        berlaku 48 jam, dan ``!cashflow batal`` tetap bisa membatalkan. False jika belum ada authenticator.
+        """
+        now = self._clock()
+        async with self._sessions() as db, db.begin():
+            await _writable(db)
+            updated = await db.scalar(
+                update(FinanceApiAuthenticatorModel)
+                .where(FinanceApiAuthenticatorModel.id == _AUTHENTICATOR_ID)
+                .values(reset_requested_at=now - RESET_DELAY)
+                .returning(FinanceApiAuthenticatorModel.id)
+            )
+        approved = updated is not None
+        logger.info("Finance API authenticator reset approved", approved=approved)
+        return approved
 
     async def revoke_all(self) -> int:
         """HP hilang: cabut semua HP dan sesinya. Mengembalikan jumlah HP yang dicabut."""

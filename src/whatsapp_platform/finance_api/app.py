@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 import asyncpg  # type: ignore[import-untyped]
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
@@ -28,6 +28,7 @@ from whatsapp_platform.finance_api.auth import (
     SessionExpiredError,
     UnauthorizedError,
 )
+from whatsapp_platform.finance_api.guides import GUIDES
 from whatsapp_platform.finance_api.schemas import (
     AccountOption,
     Balance,
@@ -37,6 +38,7 @@ from whatsapp_platform.finance_api.schemas import (
     CategoryTotal,
     EnrollRequest,
     Filters,
+    Guide,
     Health,
     LoginRequest,
     LoginResponse,
@@ -326,6 +328,13 @@ def create_app(settings: FinanceApiSettings, clock: Callable[[], datetime] = _no
             accounts=[AccountOption.build(a) for a in await repo.get_accounts(owner, include_inactive=True)],
             categories=[CategoryOption.build(c) for c in await repo.get_categories(owner)],
         )
+
+    @v1.get("/guides/{topic}")
+    async def guide(topic: Annotated[str, Path(max_length=40)]) -> Guide:
+        found = GUIDES.get(topic)
+        if found is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        return found
 
     app.include_router(v1)
     return app
