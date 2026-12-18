@@ -112,6 +112,7 @@ Aplikasi masuk dengan nomor dan kode authenticator, lalu memakai token akses yan
 | `/v1/summary?month=2026-12` | Saldo, cashflow, tren 6 bulan, kategori, budget, dan 10 transaksi terakhir |
 | `/v1/transactions` | Daftar transaksi. Filter: `month`, `account_id`, `category_id`, `type`, `q`, `limit`, `cursor` |
 | `/v1/filters` | Pilihan rekening dan kategori |
+| `/v1/guides/budget` | Panduan budget di aplikasi: contoh perintah bot yang bisa diketuk. Isinya di `finance_api/guides.py` |
 | `/health` | Status database |
 | `POST /v1/auth/login`, `POST/DELETE /v1/auth/session`, `DELETE /v1/auth/device` | Login, buka/tutup sesi, keluar |
 | `POST /v1/auth/pairing`, `POST /v1/auth/enroll` | Pasang authenticator dengan kode dari bot (`!cashflow`) |

@@ -10,7 +10,7 @@ from structlog.testing import capture_logs
 from tests.pg import run_sql
 from tests.test_finance_api.conftest import OTHER, OWNER, FlakyDatabase
 
-PATHS = ("/v1/summary", "/v1/transactions", "/v1/filters")
+PATHS = ("/v1/summary", "/v1/transactions", "/v1/filters", "/v1/guides/budget")
 
 
 @pytest.mark.parametrize("path", PATHS)
