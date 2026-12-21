@@ -48,6 +48,10 @@ class CompositeToolExecutor:
                 "error": f"No executor registered for tool '{tool_name}'.",
             })
 
+        # Some models send null for optional parameters they do not use; treat
+        # those as not given so every executor sees the same arguments.
+        arguments = {name: value for name, value in arguments.items() if value is not None}
+
         return await executor.execute(
             tool_name=tool_name,
             arguments=arguments,

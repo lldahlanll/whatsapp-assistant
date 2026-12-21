@@ -26,17 +26,22 @@ class ToolDefinition:
     parameters: list[ToolParameter] = field(default_factory=list)
 
     def to_openai_schema(self) -> dict[str, Any]:
-        """Convert to OpenAI / Groq tool schema format."""
+        """Convert to OpenAI / Groq tool schema format.
+
+        Optional parameters also accept null: Groq validates tool-call arguments
+        against this schema, and gpt-oss fills unused optional ones with null.
+        The executor drops null arguments, so null means "not given".
+        """
         properties: dict[str, Any] = {}
         required: list[str] = []
 
         for param in self.parameters:
             prop: dict[str, Any] = {
-                "type": param.type,
+                "type": param.type if param.required else [param.type, "null"],
                 "description": param.description,
             }
             if param.enum:
-                prop["enum"] = param.enum
+                prop["enum"] = param.enum if param.required else [*param.enum, None]
             properties[param.name] = prop
             if param.required:
                 required.append(param.name)
