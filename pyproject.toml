@@ -13,7 +13,9 @@ authors = [
     { name = "Software Architect & Engineering Team" }
 ]
 dependencies = [
-    "neonize==0.9.0",
+    "neonize==0.15.0",
+    # neonize 0.15.0 declares protobuf>=6.32.1 but its generated code needs runtime >=7.36.0
+    "protobuf>=7.36.0",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.7.0",
     "sqlalchemy>=2.0.35",
