@@ -369,7 +369,9 @@ class NeonizeGateway(IMessagingGateway):
                 self._send_presence(Presence.AVAILABLE)
             try:
                 self.client.send_chat_presence(
-                    target_jid, state, ChatPresenceMedia.CHAT_PRESENCE_MEDIA_TEXT
+                    self._chat_presence_target(target_jid),
+                    state,
+                    ChatPresenceMedia.CHAT_PRESENCE_MEDIA_TEXT,
                 )
             except Exception as exc:
                 logger.warning("Failed to send chat presence", to=str(to), error=str(exc))
@@ -377,6 +379,21 @@ class NeonizeGateway(IMessagingGateway):
                 self._send_presence(Presence.UNAVAILABLE)
 
         await asyncio.to_thread(send)
+
+    def _chat_presence_target(self, jid: Any) -> Any:
+        """JID chat yang benar-benar dipakai WhatsApp untuk status mengetik.
+
+        whatsmeow mengirim pesan ke nomor HP lewat LID orang itu, jadi chat-nya beralamat LID.
+        Status mengetik dikirim apa adanya, sehingga ke nomor HP tidak tampil di chat tersebut.
+        """
+        if getattr(jid, "Server", "") != "s.whatsapp.net":
+            return jid
+        try:
+            lid = self.client.get_lid_from_pn(jid)
+        except Exception as exc:
+            logger.debug("No LID for typing target", error=str(exc))
+            return jid
+        return lid if getattr(lid, "User", "") else jid
 
     def _send_presence(self, presence: Presence) -> None:
         try:

@@ -400,3 +400,56 @@ class TestNeonizeGatewayTypingPresence:
         await gateway.send_chat_presence(JID(user="628111", server="s.whatsapp.net"), True)
 
         assert _presence_calls(mock_client) == ["online", "composing"]
+
+
+class TestNeonizeGatewayTypingTarget:
+    """Pesan bot ke nomor HP diarahkan whatsmeow ke LID; status mengetik harus ke chat yang sama."""
+
+    @staticmethod
+    def _typing_target(client: MagicMock):
+        calls = [c for c in client.method_calls if c[0] == "send_chat_presence"]
+        assert calls, "status mengetik tidak dikirim"
+        return calls[0][1][0]
+
+    @pytest.mark.asyncio
+    async def test_private_chat_typing_goes_to_lid(self, gateway, mock_client):
+        from neonize.proto.Neonize_pb2 import JID as NeonizeJID  # type: ignore[import-untyped]
+
+        mock_client.get_lid_from_pn = MagicMock(
+            return_value=NeonizeJID(User="100000000000001", Server="lid")
+        )
+
+        await gateway.send_chat_presence(JID(user="628123450000", server="s.whatsapp.net"), True)
+
+        target = self._typing_target(mock_client)
+        assert (target.User, target.Server) == ("100000000000001", "lid")
+
+    @pytest.mark.asyncio
+    async def test_private_chat_without_known_lid_uses_phone_number(self, gateway, mock_client):
+        from neonize.proto.Neonize_pb2 import JID as NeonizeJID  # type: ignore[import-untyped]
+
+        mock_client.get_lid_from_pn = MagicMock(return_value=NeonizeJID())
+
+        await gateway.send_chat_presence(JID(user="628123450000", server="s.whatsapp.net"), True)
+
+        target = self._typing_target(mock_client)
+        assert (target.User, target.Server) == ("628123450000", "s.whatsapp.net")
+
+    @pytest.mark.asyncio
+    async def test_lid_lookup_error_uses_phone_number(self, gateway, mock_client):
+        mock_client.get_lid_from_pn = MagicMock(side_effect=RuntimeError("store error"))
+
+        await gateway.send_chat_presence(JID(user="628123450000", server="s.whatsapp.net"), True)
+
+        target = self._typing_target(mock_client)
+        assert (target.User, target.Server) == ("628123450000", "s.whatsapp.net")
+
+    @pytest.mark.asyncio
+    async def test_group_typing_is_not_looked_up(self, gateway, mock_client):
+        mock_client.get_lid_from_pn = MagicMock()
+
+        await gateway.send_chat_presence(JID(user="120363000000000000", server="g.us"), True)
+
+        mock_client.get_lid_from_pn.assert_not_called()
+        target = self._typing_target(mock_client)
+        assert (target.User, target.Server) == ("120363000000000000", "g.us")
