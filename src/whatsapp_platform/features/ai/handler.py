@@ -50,6 +50,18 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 
+# Kecepatan "mengetik" bot: balasan lebih panjang menampilkan status mengetik lebih lama.
+TYPING_CHARS_PER_SECOND = 40.0
+
+
+def typing_hold_seconds(
+    reply_chars: int, elapsed: float, min_seconds: float, max_seconds: float
+) -> float:
+    """Sisa waktu menahan status mengetik, dihitung dari waktu yang sudah dipakai AI."""
+    target = min(max_seconds, max(min_seconds, reply_chars / TYPING_CHARS_PER_SECOND))
+    return max(0.0, target - elapsed)
+
+
 class MediaRejectedError(Exception):
     """Gambar/voice note tidak bisa diproses; ``user_message`` dikirim balik ke pengguna."""
 
@@ -264,6 +276,7 @@ class AIMessageHandler:
         try:
             # 1. Typing ON indicator
             await self._set_typing(msg.chat_jid, composing=True)
+            typing_started = time.monotonic()
 
             try:
                 # 2. Unduh gambar / transkripsi voice note (jika ada), lalu kirim ke LLM
@@ -278,6 +291,14 @@ class AIMessageHandler:
                     trigger_message=trigger_msg,
                     model_override=config.model,
                     history_since=config.context_reset_at,
+                )
+                await asyncio.sleep(
+                    typing_hold_seconds(
+                        reply_chars=len(response.text),
+                        elapsed=time.monotonic() - typing_started,
+                        min_seconds=self._settings.ai_typing_min_seconds,
+                        max_seconds=self._settings.ai_typing_max_seconds,
+                    )
                 )
             finally:
                 # 3. Typing OFF indicator (always executed in finally block)

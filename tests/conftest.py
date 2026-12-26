@@ -60,3 +60,10 @@ def seeded_url() -> Iterator[str]:
     asyncio.run(run_sql(url, "CREATE TABLE t AS SELECT * FROM (VALUES (1, 'satu'), (2, 'dua')) AS x(id, v)"))
     yield url
     asyncio.run(drop_database(url))
+
+
+@pytest.fixture(autouse=True)
+def _no_typing_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jeda "mengetik" balasan AI dimatikan agar test tidak menunggu; test jeda mengisinya sendiri."""
+    monkeypatch.setenv("AI_TYPING_MIN_SECONDS", "0")
+    monkeypatch.setenv("AI_TYPING_MAX_SECONDS", "0")

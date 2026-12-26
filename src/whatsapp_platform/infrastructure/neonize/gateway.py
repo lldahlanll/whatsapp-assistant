@@ -21,6 +21,7 @@ from neonize.utils import (  # type: ignore[import-untyped]
     Jid2String,
     build_jid,
 )
+from neonize.utils.enum import Presence  # type: ignore[import-untyped]
 
 from whatsapp_platform.application.interfaces.event_bus import IEventBus
 from whatsapp_platform.application.interfaces.messaging_gateway import (
@@ -78,6 +79,8 @@ class NeonizeGateway(IMessagingGateway):
         self._connect_lock = asyncio.Lock()
         # True jika klien yang masih hidup tidak akan tersambung lagi sendiri (logout/disconnect).
         self._client_stale = False
+        # Jumlah chat yang sedang menampilkan "mengetik"; bot online selama nilainya > 0.
+        self._typing_chats = 0
 
         self._register_neonize_event_handlers()
 
@@ -343,21 +346,43 @@ class NeonizeGateway(IMessagingGateway):
         return self._own_user_ids
 
     async def send_chat_presence(self, to: JID, composing: bool) -> None:
+        """Nyalakan/matikan status mengetik.
+
+        WhatsApp tidak meneruskan status mengetik dari perangkat yang offline, jadi bot
+        online selama ada chat yang sedang mengetik, lalu offline lagi. Bot tidak dibuat
+        online terus karena selama ada perangkat online, HP pemilik nomor tidak mendapat notifikasi.
+        """
         target_jid = build_jid(to.user, to.server)
-        state = (
-            ChatPresence.CHAT_PRESENCE_COMPOSING
-            if composing
-            else ChatPresence.CHAT_PRESENCE_PAUSED
-        )
+        if composing:
+            self._typing_chats += 1
+            go_online = self._typing_chats == 1
+            go_offline = False
+            state = ChatPresence.CHAT_PRESENCE_COMPOSING
+        else:
+            go_online = False
+            go_offline = self._typing_chats == 1
+            self._typing_chats = max(0, self._typing_chats - 1)
+            state = ChatPresence.CHAT_PRESENCE_PAUSED
+
+        def send() -> None:
+            if go_online:
+                self._send_presence(Presence.AVAILABLE)
+            try:
+                self.client.send_chat_presence(
+                    target_jid, state, ChatPresenceMedia.CHAT_PRESENCE_MEDIA_TEXT
+                )
+            except Exception as exc:
+                logger.warning("Failed to send chat presence", to=str(to), error=str(exc))
+            if go_offline:
+                self._send_presence(Presence.UNAVAILABLE)
+
+        await asyncio.to_thread(send)
+
+    def _send_presence(self, presence: Presence) -> None:
         try:
-            await asyncio.to_thread(
-                self.client.send_chat_presence,
-                target_jid,
-                state,
-                ChatPresenceMedia.CHAT_PRESENCE_MEDIA_TEXT,
-            )
+            self.client.send_presence(presence)
         except Exception as exc:
-            logger.warning("Failed to send chat presence", to=str(to), error=str(exc))
+            logger.warning("Failed to send presence", presence=presence.name, error=str(exc))
 
     async def send_media(
         self, to: JID, media: MediaContent, caption: str | None = None
