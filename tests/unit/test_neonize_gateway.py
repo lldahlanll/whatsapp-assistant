@@ -337,3 +337,66 @@ class TestNeonizeGatewayDownloadMedia:
 
         with pytest.raises(GatewayException):
             await gateway.download_media(ev)
+
+
+# ─── Typing presence ───────────────────────────────────────────────────────────
+
+
+def _presence_calls(client: MagicMock) -> list[str]:
+    """Urutan panggilan presence ke client, mis. ['online', 'composing']."""
+    from neonize.client import ChatPresence  # type: ignore[import-untyped]
+    from neonize.utils.enum import Presence  # type: ignore[import-untyped]
+
+    names = {
+        Presence.AVAILABLE: "online",
+        Presence.UNAVAILABLE: "offline",
+        ChatPresence.CHAT_PRESENCE_COMPOSING: "composing",
+        ChatPresence.CHAT_PRESENCE_PAUSED: "paused",
+    }
+    out = []
+    for name, args, _ in client.method_calls:
+        if name == "send_presence":
+            out.append(names[args[0]])
+        elif name == "send_chat_presence":
+            out.append(names[args[1]])
+    return out
+
+
+class TestNeonizeGatewayTypingPresence:
+    """WhatsApp tidak meneruskan status mengetik dari perangkat yang offline."""
+
+    @pytest.mark.asyncio
+    async def test_typing_goes_online_before_composing(self, gateway, mock_client):
+        await gateway.send_chat_presence(JID(user="628111", server="s.whatsapp.net"), True)
+
+        assert _presence_calls(mock_client) == ["online", "composing"]
+
+    @pytest.mark.asyncio
+    async def test_typing_off_goes_offline_after_paused(self, gateway, mock_client):
+        jid = JID(user="628111", server="s.whatsapp.net")
+        await gateway.send_chat_presence(jid, True)
+        await gateway.send_chat_presence(jid, False)
+
+        assert _presence_calls(mock_client) == ["online", "composing", "paused", "offline"]
+
+    @pytest.mark.asyncio
+    async def test_stays_online_until_last_chat_stops_typing(self, gateway, mock_client):
+        a = JID(user="628111", server="s.whatsapp.net")
+        b = JID(user="628222", server="s.whatsapp.net")
+        await gateway.send_chat_presence(a, True)
+        await gateway.send_chat_presence(b, True)
+        await gateway.send_chat_presence(a, False)
+
+        assert _presence_calls(mock_client) == ["online", "composing", "composing", "paused"]
+
+        await gateway.send_chat_presence(b, False)
+
+        assert _presence_calls(mock_client)[-2:] == ["paused", "offline"]
+
+    @pytest.mark.asyncio
+    async def test_typing_still_sent_when_going_online_fails(self, gateway, mock_client):
+        mock_client.send_presence = MagicMock(side_effect=RuntimeError("no pushname"))
+
+        await gateway.send_chat_presence(JID(user="628111", server="s.whatsapp.net"), True)
+
+        assert _presence_calls(mock_client) == ["online", "composing"]

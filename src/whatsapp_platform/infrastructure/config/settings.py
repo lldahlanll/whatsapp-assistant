@@ -160,6 +160,13 @@ class Settings(BaseSettings):
     ai_http_timeout_seconds: float = Field(
         default=30.0, description="HTTP timeout for AI provider client"
     )
+    ai_typing_min_seconds: float = Field(
+        default=1.5,
+        description="Lama minimum status mengetik sebelum balasan AI dikirim (0 = tanpa jeda)",
+    )
+    ai_typing_max_seconds: float = Field(
+        default=4.0, description="Lama maksimum status mengetik untuk balasan AI yang panjang"
+    )
     ai_vision_enabled: bool = Field(
         default=True, description="Analisis gambar (vision) untuk pesan gambar yang memicu AI"
     )
