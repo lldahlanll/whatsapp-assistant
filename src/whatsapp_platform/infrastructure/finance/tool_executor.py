@@ -85,6 +85,12 @@ def _as_bool(value: Any) -> bool:
     return str(value).strip().lower() in _TRUTHY
 
 
+def _transaction_id_arg(args: dict) -> str:
+    """ID transaksi dari LLM; tanda hubung tipografis (U+2010..U+2015, U+2212) dijadikan '-' biasa."""
+    raw = args.get("transaction_id") or args.get("tx_id") or args.get("id") or ""
+    return re.sub("[\u2010-\u2015\u2212]", "-", str(raw)).strip()
+
+
 def _idempotency_key(message_id: str | None, tool_name: str, args: dict) -> str | None:
     """Kunci anti-dobel dari ID pesan WhatsApp + isi transaksi.
 
@@ -876,7 +882,7 @@ class FinanceToolExecutor:
         }, ensure_ascii=False)
 
     async def _update_transaction(self, owner_jid: str, args: dict) -> str:
-        tx_id: str = args.get("transaction_id") or args.get("tx_id") or args.get("id", "")
+        tx_id = _transaction_id_arg(args)
         if not tx_id:
             return json.dumps({
                 "status": "error",
@@ -995,7 +1001,7 @@ class FinanceToolExecutor:
             TransactionNotFoundError,
         )
 
-        tx_id: str = args.get("transaction_id") or args.get("tx_id") or args.get("id", "")
+        tx_id = _transaction_id_arg(args)
         if not tx_id:
             return json.dumps({
                 "status": "error",

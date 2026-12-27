@@ -62,6 +62,33 @@ def is_unbacked_finance_action_claim(user_text: str | None, reply: str | None) -
     return bool(_FINANCE_ACTION_CLAIM.search(reply))
 
 
+# ── Penghapusan ───────────────────────────────────────────────────────────────
+# "Transaksi kopi telah dihapus" tanpa tool hapus yang sukses: user mengira datanya sudah hilang.
+
+_DELETE_NOUN = re.compile(rf"(?i)\b(?:{_FINANCE_NOUN}|kategori|txn)|\brp\b")
+_DELETE_DONE = re.compile(
+    r"(?i)\b(?:telah|sudah|udah|berhasil)\s+(?:(?:berhasil|saya|aku)\s+)?(?:di|ku)?hapus\b|\bdihapus\W*$"
+)
+_NOT_DONE = re.compile(r"(?i)\b(?:belum|tidak|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b")
+
+UNBACKED_DELETE_REPLY = (
+    "Maaf, belum ada data yang dihapus barusan. "
+    "Cek dengan _'riwayat transaksi'_, lalu ulangi lebih lengkap, contoh: _'hapus transaksi kopi 7rb'_."
+)
+UNBACKED_DELETE_NOTE = "*Catatan:* belum ada data yang dihapus barusan. Kirim ulang permintaan hapusnya terpisah."
+
+
+def is_delete_claim(reply: str | None) -> bool:
+    """True bila balasan menyatakan data finance sudah dihapus.
+
+    Pemanggil wajib memastikan tidak ada tool hapus yang sukses di giliran ini.
+    """
+    return any(
+        _DELETE_NOUN.search(line) and _DELETE_DONE.search(line) and not _NOT_DONE.search(line)
+        for line in (reply or "").replace("*", "").splitlines()
+    )
+
+
 # ── Pengingat ─────────────────────────────────────────────────────────────────
 # Bot hanya bisa mengirim pengingat jika reminder_create benar-benar sukses. Tanpa itu,
 # "Pengingat diset" / "nanti aku ingatkan" adalah janji palsu: pesan tidak akan pernah terkirim.

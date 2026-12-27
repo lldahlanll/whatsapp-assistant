@@ -68,6 +68,18 @@ def select_tools(
     return None
 
 
+def select_followup_tool_names(text: str, earlier_requests: list[str]) -> list[str] | None:
+    """Tool untuk jawaban pendek atas balasan finance bot ("Yang 7rb"); None bila teksnya jelas sendiri.
+
+    ``earlier_requests``: pesan user sebelumnya, terbaru dulu. Tool dari permintaan terakhir yang jelas
+    digabung dengan tool catat dan ubah, karena "kopi 20rb" bisa juga pengeluaran baru.
+    """
+    if match_finance_tools(text.lower()):
+        return None
+    earlier = next((tools for t in earlier_requests if (tools := match_finance_tools(t.lower()))), [])
+    return list(dict.fromkeys([*(t.name for t in earlier), *_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES]))
+
+
 def _select_finance_tools(lower: str) -> list[ToolDefinition]:
     """Select specific finance sub-tools based on message keywords (all tools if none match)."""
     return match_finance_tools(lower) or FINANCE_TOOLS

@@ -142,3 +142,12 @@ async def test_history_with_known_category_is_filtered(svc: AsyncMock) -> None:
     svc.get_recent_transactions.return_value = [_tx()]
     await _run(svc, "finance_get_transactions", {"category_name": "makan"})
     assert svc.get_recent_transactions.call_args.kwargs["category_id"] == "cat-1"
+
+
+@pytest.mark.parametrize("tool", ["finance_delete_transaction", "finance_update_transaction"])
+async def test_transaction_id_with_typographic_hyphens_is_found(svc: AsyncMock, tool: str) -> None:
+    """LLM kadang menulis ID dengan U+2011, bukan tanda hubung biasa."""
+    svc._repo.get_transaction_by_id.return_value = _tx()
+    svc.correct_transaction.return_value = _tx()
+    await _run(svc, tool, {"transaction_id": "TXN\u201120261220\u2011ABC123", "new_amount": 5000})
+    svc._repo.get_transaction_by_id.assert_awaited_with("TXN-20261220-ABC123", str(USER))

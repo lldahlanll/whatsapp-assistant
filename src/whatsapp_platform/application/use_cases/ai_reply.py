@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -22,9 +22,12 @@ from whatsapp_platform.domain.value_objects.message_content import (
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
 from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_CLAIM_REPLY,
+    UNBACKED_DELETE_NOTE,
+    UNBACKED_DELETE_REPLY,
     UNBACKED_FINANCE_NOTE,
     UNBACKED_REMINDER_NOTE,
     UNBACKED_REMINDER_REPLY,
+    is_delete_claim,
     is_unbacked_finance_action_claim,
     is_unbacked_finance_claim,
     is_unbacked_reminder_claim,
@@ -42,6 +45,7 @@ from whatsapp_platform.infrastructure.ai.interfaces import (
     ImagePart,
     ProviderMessage,
 )
+from whatsapp_platform.infrastructure.ai.tool_policy import select_followup_tool_names
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.shared.utils.timezone import now_local
 
@@ -134,6 +138,23 @@ def _as_utc(ts: datetime) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
+# Balasan pilihan yang lebih dari dua kata: "yang 7rb aja", "nomor 2 aja ya".
+_CHOICE_REPLY = re.compile(r"(?:yang|yg|nomor|nomer|no)\b(?:\s+\S+){1,4}$")
+_FINANCE_CONTEXT_WORDS = (
+    "konfirmasi", "yakin", "rekening", "transaksi", "saldo", "budget", "anggaran", "kategori", "hapus",
+)
+_FOLLOWUP_LOOKBACK = 8
+_FOLLOWUP_MAX_AGE = timedelta(minutes=30)
+
+
+def _is_outbound(msg: Message) -> bool:
+    return msg.direction == MessageDirection.OUTBOUND or msg.is_from_me
+
+
+def _text_of(msg: Message) -> str:
+    return msg.content.text if isinstance(msg.content, TextContent) else ""
+
+
 def _message_to_provider_role(msg: Message) -> ProviderMessage:
     text = msg.content.text if isinstance(msg.content, TextContent) else "[media]"
     text = _escape_role_spoof(text)
@@ -200,7 +221,9 @@ class AIReplyUseCase:
                 logger.warning("Intent classification failed, falling back to 'chat'", error=str(exc))
                 intent = "chat"
 
-        # Dukung konfirmasi pendek (misal 'ya', 'oke', 'lanjut', 'hapus') setelah prompt konfirmasi
+        # Dukung jawaban pendek ('ya', 'hapus', 'yang 7rb aja') atas balasan finance dari bot
+        finance_tool_names: list[str] | None = None
+        is_followup = False
         if tools_available and intent == "chat" and trigger_text:
             clean_trigger = trigger_text.strip().lower()
             confirmation_words = {
@@ -208,28 +231,38 @@ class AIReplyUseCase:
                 "yakin", "benar", "betul", "setuju", "hapus", "batal", "batalkan",
                 "tidak", "gak", "nggak", "no", "deal", "siap", "gas"
             }
-            if clean_trigger in confirmation_words or len(clean_trigger.split()) <= 2:
+            if (
+                clean_trigger in confirmation_words
+                or len(clean_trigger.split()) <= 2
+                or _CHOICE_REPLY.match(clean_trigger)
+            ):
                 try:
-                    recent = await self._get_conv_uc.execute(chat_jid_str, limit=2)
-                    for prev_msg in recent:
-                        if history_since is not None and _as_utc(prev_msg.timestamp) <= history_since:
-                            continue
-                        if prev_msg.direction == MessageDirection.OUTBOUND or prev_msg.is_from_me:
-                            prev_txt = prev_msg.content.text if isinstance(prev_msg.content, TextContent) else ""
-                            prev_low = prev_txt.lower()
-                            if any(k in prev_low for k in ("konfirmasi", "yakin", "rekening", "transaksi", "saldo", "budget", "anggaran", "kategori", "hapus")):
-                                intent = "finance"
-                                logger.info("Inherited 'finance' intent from previous confirmation prompt", chat=chat_jid_str)
-                                break
+                    recent = [
+                        m for m in await self._get_conv_uc.execute(chat_jid_str, limit=_FOLLOWUP_LOOKBACK)
+                        if m.id != trigger_message.id
+                        and (history_since is None or _as_utc(m.timestamp) > history_since)
+                        and _as_utc(trigger_message.timestamp) - _as_utc(m.timestamp) <= _FOLLOWUP_MAX_AGE
+                    ]
+                    if any(
+                        _is_outbound(m) and any(k in _text_of(m).lower() for k in _FINANCE_CONTEXT_WORDS)
+                        for m in recent[:2]
+                    ):
+                        intent = "finance"
+                        is_followup = True
+                        finance_tool_names = select_followup_tool_names(
+                            trigger_text, [_text_of(m) for m in recent if not _is_outbound(m)]
+                        )
+                        logger.info("Inherited 'finance' intent from previous bot message", chat=chat_jid_str)
                 except Exception as exc:
                     logger.debug("Failed to check confirmation context", error=str(exc))
 
         # Router kata kunci ragu (zona abu-abu) → satu panggilan LLM murah untuk memutuskan.
-        finance_tool_names: list[str] | None = None
+        # Jawaban lanjutan tidak ditanyakan: classifier hanya melihat satu pesan, bukan percakapannya.
         if (
             self._intent_classifier is not None
             and tools_available
             and image is None
+            and not is_followup
             and needs_llm_classification(trigger_text, intent)
         ):
             decision = await self._intent_classifier.classify(chat_jid_str, trigger_text)
@@ -380,6 +413,14 @@ class AIReplyUseCase:
         if not reply:
             return reply
         notes: list[str] = []
+        # Tool baca (get/list) yang sukses tidak membuktikan apa pun terhapus.
+        if is_delete_claim(reply) and not any(
+            word in name for name in succeeded for word in ("delete", "reset", "forget")
+        ):
+            logger.warning("Blocked unbacked delete claim", chat=chat, intent=intent)
+            if all("_get_" in name or "_list" in name for name in succeeded):
+                return UNBACKED_DELETE_REPLY
+            notes.append(UNBACKED_DELETE_NOTE)
         finance_saved = any(name.startswith("finance_") for name in succeeded)
         if not finance_saved and is_unbacked_finance_action_claim(user_text, reply):
             logger.warning("Blocked unbacked finance action claim", chat=chat, intent=intent)
