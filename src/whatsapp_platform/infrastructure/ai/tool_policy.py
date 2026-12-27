@@ -24,6 +24,7 @@ _MUTATION_TOOL_NAMES: tuple[str, ...] = (
     "finance_get_accounts",
     "finance_get_categories",
 )
+_BARE_DELETE_WORDS = frozenset({"hapus", "aja", "saja", "itu", "ini", "dong", "deh", "sekarang", "tolong"})
 _EDIT_TOOL_NAMES: tuple[str, ...] = (
     "finance_get_transaction_detail",
     "finance_update_transaction",
@@ -110,10 +111,14 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     # Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi;
     # "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi.
     words = re.findall(r"\w+", lower)
-    is_confirmation = len(words) <= 3 and any(kw in words for kw in (
-        "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
-        "yakin", "benar", "betul", "setuju", "hapus"
-    ))
+    # "hapus aja" menjawab konfirmasi, tetapi "hapus budget hiburan" adalah perintah baru.
+    is_confirmation = len(words) <= 3 and (
+        any(kw in words for kw in (
+            "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
+            "yakin", "benar", "betul", "setuju",
+        ))
+        or ("hapus" in words and set(words) <= _BARE_DELETE_WORDS)
+    )
     is_kategori_query = any(kw in lower for kw in ("kategori", "kategori apa"))
     is_category_manage = "kategori" in lower and any(kw in lower for kw in (
         "tambah", "buat", "bikin", "baru", "hapus", "buang",
