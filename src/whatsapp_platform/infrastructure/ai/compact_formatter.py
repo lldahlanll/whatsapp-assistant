@@ -61,12 +61,12 @@ def _compact_finance_result(tool_name: str, data: dict[str, Any]) -> dict[str, A
         for tx in txs[:5]:
             if isinstance(tx, dict):
                 compact_txs.append({
-                    "id": tx.get("id"),
+                    "transaction_id": tx.get("transaction_id"),
                     "amount": tx.get("amount"),
                     "type": tx.get("type"),
                     "desc": tx.get("description"),
-                    "account": tx.get("account_name"),
-                    "date": str(tx.get("created_at", ""))[:10],
+                    "account": tx.get("account"),
+                    "date": tx.get("date"),
                 })
         data["transactions"] = compact_txs
 

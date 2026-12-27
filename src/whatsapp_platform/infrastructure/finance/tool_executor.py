@@ -513,6 +513,7 @@ class FinanceToolExecutor:
             "amount": float(amount),
             "from_account": from_acc.name,
             "to_account": to_acc.name,
+            "description": tx.description,
             "from_new_balance": float(updated_from.balance) if updated_from else None,
             "to_new_balance": float(updated_to.balance) if updated_to else None,
             "message": (
@@ -596,8 +597,12 @@ class FinanceToolExecutor:
         account_name: str | None = args.get("account_name")
         if account_name:
             acc = await self._svc.find_account_by_name(owner_jid, account_name)
-            if acc:
-                account_id = acc.id
+            if not acc:
+                known = ", ".join(a.name for a in await self._svc.get_accounts(owner_jid)) or "belum ada"
+                raise AccountNotFoundError(
+                    f"Rekening '{account_name}' tidak ditemukan. Rekening yang terdaftar: {known}."
+                )
+            account_id = acc.id
 
         # Filter kategori → resolve ke category_id
         category_id = None
@@ -608,6 +613,11 @@ class FinanceToolExecutor:
                 if c.name.lower() == category_name.lower() or category_name.lower() in c.name.lower():
                     category_id = c.id
                     break
+            if category_id is None:
+                known = ", ".join(c.name for c in cats)
+                raise CategoryNotFoundError(
+                    f"Kategori '{category_name}' tidak ditemukan. Kategori yang tersedia: {known}."
+                )
 
         # date_from / date_to adalah tanggal lokal; date_to inklusif sampai akhir hari.
         day_from = parse_local_date(args.get("date_from"))
@@ -1145,6 +1155,7 @@ class FinanceToolExecutor:
         return json.dumps(
             {
                 "status": "success",
+                "category": category_name,
                 "message": f"Budget kategori '{category_name}' untuk {month_name} {year} berhasil dihapus.",
             },
             ensure_ascii=False,

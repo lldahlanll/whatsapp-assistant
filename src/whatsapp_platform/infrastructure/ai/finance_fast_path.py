@@ -63,6 +63,11 @@ def _fmt_rp(amount) -> str:
         return f"Rp {amount}"
 
 
+def _balance_line(label: str, amount) -> str:
+    """Baris saldo; kosong hanya bila saldo tidak diketahui (saldo 0 tetap ditampilkan)."""
+    return "" if amount is None else f"\n• {label}: {_fmt_rp(amount)}"
+
+
 # ── Handlers ──────────────────────────────────────────────────────────────────
 
 
@@ -88,10 +93,9 @@ def _fast_add_expense(data: dict) -> str | None:
         or "-"
     )
     desc = tx.get("description") or data.get("description") or "-"
-    new_balance = data.get("new_balance") or data.get("balance")
     date = tx.get("date") or data.get("date")
 
-    balance_str = f"\n• Saldo Terkini: {_fmt_rp(new_balance)}" if new_balance is not None else ""
+    balance_str = _balance_line("Saldo Terkini", data.get("new_balance"))
     date_line = f"• Tanggal: {date}\n" if date else ""
 
     alert = data.get("budget_alert")
@@ -131,10 +135,9 @@ def _fast_add_income(data: dict) -> str | None:
         or "-"
     )
     desc = tx.get("description") or data.get("description") or "-"
-    new_balance = data.get("new_balance") or data.get("balance")
     date = tx.get("date") or data.get("date")
 
-    balance_str = f"\n• Saldo Terkini: {_fmt_rp(new_balance)}" if new_balance is not None else ""
+    balance_str = _balance_line("Saldo Terkini", data.get("new_balance"))
     date_line = f"• Tanggal: {date}\n" if date else ""
 
     return (
@@ -161,13 +164,14 @@ def _fast_transfer(data: dict) -> str | None:
     if amount is None:
         return None
 
-    from_acc = tx.get("from_account_name") or data.get("from_account_name") or "-"
-    to_acc = tx.get("to_account_name") or data.get("to_account_name") or "-"
+    from_acc = data.get("from_account") or "-"
+    to_acc = data.get("to_account") or "-"
     desc = tx.get("description") or data.get("description") or "-"
-    new_balance = data.get("new_balance") or data.get("balance")
     date = tx.get("date") or data.get("date")
 
-    balance_str = f"\n• Saldo Terkini: {_fmt_rp(new_balance)}" if new_balance is not None else ""
+    balance_str = _balance_line(f"Saldo {from_acc}", data.get("from_new_balance")) + _balance_line(
+        f"Saldo {to_acc}", data.get("to_new_balance")
+    )
     date_line = f"• Tanggal: {date}\n" if date else ""
 
     return (
@@ -184,9 +188,6 @@ def _fast_transfer(data: dict) -> str | None:
 @_handler("finance_get_transactions")
 def _fast_get_transactions(data: dict) -> str | None:
     status = str(data.get("status", "")).lower()
-    if status == "not_found" or not data.get("transactions"):
-        return "Belum ada transaksi yang tercatat."
-
     if status != "success":
         return None
 
@@ -619,6 +620,8 @@ def try_finance_mutation_fast_path(
         # Strip balance info from mutation confirmations in group context
         data.pop("new_balance", None)
         data.pop("balance", None)
+        data.pop("from_new_balance", None)
+        data.pop("to_new_balance", None)
         if isinstance(data.get("transaction"), dict):
             data["transaction"].pop("new_balance", None)
             data["transaction"].pop("balance", None)
