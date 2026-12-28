@@ -10,7 +10,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,7 @@ import structlog
 
 from whatsapp_platform.features.finance.default_categories import DEFAULT_EXPENSE_CATEGORIES
 from whatsapp_platform.features.finance.parser import number_words_to_digits, parse_amount_from_text
+from whatsapp_platform.features.finance.spoken_date import find_spoken_date
 from whatsapp_platform.infrastructure.ai.finance_fast_path import try_finance_mutation_fast_path
 from whatsapp_platform.infrastructure.finance.wallet_names import WALLET_NAME
 from whatsapp_platform.shared.utils.timezone import now_local
@@ -30,6 +31,7 @@ logger = structlog.get_logger()
 
 DRAFT_TTL_SECONDS = 30 * 60
 _MAX_TOTAL = 10**12
+_OLD_AFTER = timedelta(days=31)
 _CATEGORIES = [c["name"] for c in DEFAULT_EXPENSE_CATEGORIES]
 
 RECEIPT_PROMPT = f"""Jika gambar ini struk, nota, atau bukti pembayaran, balas HANYA dengan JSON ini:
@@ -55,6 +57,7 @@ _RECEIPT_CAPTION = re.compile(
 _QUESTION = re.compile(r"\?|\b(?:apa|apakah|berapa|kenapa|gimana|bagaimana|jelaskan|jelasin|siapa)\b", re.IGNORECASE)
 
 _AMOUNT = re.compile(r"(?:\brp\.?\s*)?\d[\d.,]*(?:\s*(?:ribuan|ribu|rb|k|juta|jt))?\b", re.IGNORECASE)
+_BARE_YEAR = re.compile(r"\b(?:19|20)\d{2}\b(?!\s*(?:rb|ribu|k|jt|juta)\b|[.,]\d)", re.IGNORECASE)
 _CASH = re.compile(r"\b(?:cash|tunai|kas)\b", re.IGNORECASE)
 _YES = frozenset(
     "ya iya yes y ok oke okay sip siap setuju lanjut benar bener betul catat catet simpan boleh gas".split()
@@ -63,7 +66,7 @@ _NO = frozenset("batal batalkan batalin jangan tidak gak ga nggak ngga enggak no
 _FILLER = frozenset(
     "pake pakai pke dari lewat via rekening akun dompet yang yg aja saja dong deh kok ya nya itu ini sudah udah "
     "dicatat usah jadi perlu total totalnya nominal nominalnya jumlahnya harusnya seharusnya ternyata bukan tapi salah "
-    "eh bayar bayarnya dibayar pembayaran nara tolong uang".split()
+    "eh bayar bayarnya dibayar pembayaran nara tolong uang tanggal tanggalnya tgl tglnya".split()
 )
 
 
@@ -176,7 +179,7 @@ class ReceiptRecorder:
             draft.account = accounts[0]["name"]
         self._drafts[self._key(msg)] = draft
         logger.info("Receipt draft created", chat=str(msg.chat_jid), has_total=draft.total is not None)
-        return self._ask(draft, accounts)
+        return await self._ask(msg, draft, accounts)
 
     async def answer(self, msg: Message, text: str, since: datetime | None = None) -> str | None:
         """Tanggapi balasan atas draf; None = pesan itu bukan tentang struk, draf dilupakan."""
@@ -188,6 +191,9 @@ class ReceiptRecorder:
 
         accounts = await self._accounts(msg)
         account, rest = _named_account(number_words_to_digits(text), accounts)
+        has_day, day, rest = find_spoken_date(rest, now_local().date())
+        if has_day:
+            rest = _BARE_YEAR.sub(" ", rest)  # "bukan 2017 tapi 20 november 2026": 2017 bukan nominal
         amounts = _AMOUNT.findall(rest)
         words = set(re.findall(r"\w+", _AMOUNT.sub(" ", rest).lower()))
         unknown = words - _YES - _NO - _FILLER
@@ -196,22 +202,27 @@ class ReceiptRecorder:
             if wallet is None or amounts or unknown - set(wallet.group(0).split()):
                 return None
             self._drafts[self._key(msg)] = draft
-            return f"Rekening '{wallet.group(0)}' belum terdaftar.\n\n{self._ask(draft, accounts)}"
+            return f"Rekening '{wallet.group(0)}' belum terdaftar.\n\n{await self._ask(msg, draft, accounts)}"
 
         total = _total(parse_amount_from_text(amounts[-1])) if amounts else None
         if amounts and (total is None or total < 100):
             return None
-        if words & _NO and not account and not amounts:
+        if words & _NO and not (account or amounts or has_day):
             return "Oke, struk itu tidak dicatat."
-        if not (account or amounts or words & _YES):
+        if not (account or amounts or has_day or words & _YES):
             return None
 
         self._drafts[self._key(msg)] = draft
         draft.account = account or draft.account
         draft.total = total or draft.total
-        # Nominal yang diubah, atau "tidak, pake bca", diperlihatkan dulu sebelum dicatat.
-        if draft.total is None or draft.account is None or amounts or words & _NO:
-            return self._ask(draft, accounts)
+        if day is not None:
+            draft.day, draft.day_known = day, True
+        elif has_day:
+            question = await self._ask(msg, draft, accounts)
+            return f"Tanggal itu tidak bisa dipakai (tidak ada atau belum terjadi).\n\n{question}"
+        # Nominal atau tanggal yang diubah, atau "tidak, pake bca", diperlihatkan dulu sebelum dicatat.
+        if draft.total is None or draft.account is None or amounts or has_day or words & _NO:
+            return await self._ask(msg, draft, accounts)
         return await self._record(msg, draft)
 
     async def _record(self, msg: Message, draft: ReceiptDraft) -> str:
@@ -247,9 +258,27 @@ class ReceiptRecorder:
         )
         return json.loads(result).get("accounts") or []
 
-    @staticmethod
-    def _ask(draft: ReceiptDraft, accounts: list[dict[str, Any]]) -> str:
-        day = draft.day.isoformat() + ("" if draft.day_known else " (tidak terbaca, dipakai hari ini)")
+    async def _repeat_of(self, msg: Message, draft: ReceiptDraft) -> dict[str, Any] | None:
+        """Pengeluaran dengan total dan tanggal yang sama, kemungkinan struk yang sudah dicatat."""
+        if draft.total is None:
+            return None
+        day = draft.day.isoformat()
+        result = await self._executor.execute(
+            tool_name="finance_get_transactions",
+            arguments={"date_from": day, "date_to": day, "transaction_type": "expense", "limit": 30},
+            user_jid=msg.sender_jid,
+            chat_jid=msg.chat_jid,
+        )
+        rows = json.loads(result).get("transactions") or []
+        return next((t for t in rows if t["amount"] == draft.total), None)
+
+    async def _ask(self, msg: Message, draft: ReceiptDraft, accounts: list[dict[str, Any]]) -> str:
+        old = now_local().date() - draft.day > _OLD_AFTER
+        day = draft.day.isoformat()
+        if not draft.day_known:
+            day += " (tidak terbaca, dipakai hari ini)"
+        elif old:
+            day += " (sudah lama)"
         lines = [
             "*Struk Terbaca* (belum dicatat)",
             "",
@@ -261,6 +290,15 @@ class ReceiptRecorder:
             lines.append(f"• Kategori: {draft.category}")
         if draft.account:
             lines.append(f"• Rekening: {draft.account}")
+        if old:
+            lines += ["", "Tanggal struk ini sudah lama. Kalau keliru, balas misalnya: tanggalnya hari ini."]
+        if repeat := await self._repeat_of(msg, draft):
+            where = ", ".join(x for x in (repeat.get("description"), repeat.get("account")) if x)
+            lines += [
+                "",
+                f"*Sudah ada* pengeluaran {_rupiah(draft.total or 0)} di tanggal yang sama ({where}). "
+                "Kalau ini struk yang sama, balas \"batal\".",
+            ]
         names = ", ".join(a["name"] for a in accounts)
         if draft.total is None:
             question = "Berapa total yang dibayar? Misalnya: totalnya 50rb."
@@ -268,5 +306,5 @@ class ReceiptRecorder:
             question = f"Dibayar pakai rekening mana? ({names})"
         else:
             question = f"Balas \"ya\" untuk mencatat, atau sebutkan rekening lain ({names})."
-        hint = "Kalau totalnya salah, tulis yang benar. Untuk membatalkan: \"batal\"."
+        hint = "Kalau total atau tanggalnya salah, tulis yang benar. Untuk membatalkan: \"batal\"."
         return "\n".join([*lines, "", question, hint])

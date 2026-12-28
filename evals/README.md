@@ -1,6 +1,6 @@
 # Eval asisten AI
 
-105 percakapan WhatsApp sehari-hari (karangan) untuk mengukur bot: mencatat, mengubah, menghapus, mengecek, budget,
+106 percakapan WhatsApp sehari-hari (karangan) untuk mengukur bot: mencatat, mengubah, menghapus, mengecek, budget,
 pengingat, dan obrolan yang **tidak** boleh mengubah data.
 
 Yang dinilai adalah **isi database** sesudah percakapan, bukan kata-kata bot. Semua yang tidak disebut di kasus harus
@@ -26,7 +26,7 @@ python -m evals --env-file /path/ke/.env.docker hapus keluar/kopi               
 - Hasil lengkap (percakapan, tool, token) ada di `evals/results/`, tidak masuk git.
 
 ## Baseline
-`baseline.json`, 2026-12-28: **105/105 (100%)**, naik dari 64/84 sebelum perbaikan klaim palsu, beberapa transaksi
+`baseline.json`, 2026-12-28: **106/106 (100%)**, naik dari 64/84 sebelum perbaikan klaim palsu, beberapa transaksi
 dalam satu pesan, hapus, dan koreksi. Gabungan beberapa putaran per kelompok; yang dijalankan dua kali memakai hasil terakhir.
 Perbarui bila perubahan bot memang menaikkan angkanya.
 

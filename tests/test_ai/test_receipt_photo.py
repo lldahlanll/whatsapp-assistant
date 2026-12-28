@@ -1,7 +1,7 @@
 """Catat dari foto struk: bot menampilkan hasil bacaan dulu, lalu mencatat hanya setelah user setuju."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -301,3 +301,107 @@ async def test_group_photo_is_not_recorded(bot: Bot) -> None:
     assert reply == "Itu struk belanja."
     assert "JSON" not in bot.ai.generate_reply.call_args.kwargs["messages"][-1].content
     assert "pribadi" in await bot.photo("x", "catat struk ini", chat=GROUP)
+
+
+# ── Tanggal lama, koreksi tanggal, dan struk yang sudah pernah dicatat ──
+
+
+def _past(day: int, month: int) -> date:
+    """Tanggal terakhir yang sudah lewat."""
+    today = now_local().date()
+    this_year = date(today.year, month, day)
+    return this_year if this_year <= today else date(today.year - 1, month, day)
+
+
+async def test_old_date_is_pointed_out_but_still_usable(bot: Bot) -> None:
+    old = now_local().date() - timedelta(days=400)
+    reply = await bot.photo(_receipt(date=old.isoformat(), payment="Tunai"))
+    assert "sudah lama" in reply and "tanggalnya hari ini" in reply
+    await bot.say("ya")
+    assert (await bot.recorded())[0][4] == old
+
+
+async def test_recent_date_has_no_warning(bot: Bot) -> None:
+    recent = now_local().date() - timedelta(days=30)
+    assert "sudah lama" not in await bot.photo(_receipt(date=recent.isoformat()))
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("tanggalnya hari ini", now_local().date()),
+        ("harusnya kemarin", YESTERDAY),
+        ("tanggal 20 november", _past(20, 11)),
+        ("tgl 5 jan 2026", date(2026, 1, 5)),
+        ("tanggalnya 20/11/2026", date(2026, 11, 20)),
+        ("tanggal 20-11-26", date(2026, 11, 20)),
+        ("tanggalnya 2026-11-20", date(2026, 11, 20)),
+        ("bukan 2017 tapi 20 november 2026", date(2026, 11, 20)),
+        (f"tanggal {YESTERDAY.day}", YESTERDAY),
+    ],
+)
+async def test_correcting_the_date_asks_again(bot: Bot, answer: str, expected: date) -> None:
+    await bot.photo(_receipt(date="2017-07-05", payment="Tunai"))
+    reply = await bot.say(answer)
+    assert expected.isoformat() in reply and "Rp 74.500" in reply
+    assert await bot.recorded() == []
+    await bot.say("ya")
+    assert [(r[0], r[4]) for r in await bot.recorded()] == [(74_500, expected)]
+
+
+async def test_date_total_and_account_in_one_reply(bot: Bot) -> None:
+    await bot.photo(_receipt(date="2017-07-05"))
+    reply = await bot.say("tanggalnya kemarin, totalnya 75rb, pake gopay")
+    assert YESTERDAY.isoformat() in reply and "Rp 75.000" in reply and "Rekening: GoPay" in reply
+    await bot.say("ya")
+    assert [(r[0], r[1], r[4]) for r in await bot.recorded()] == [(75_000, "GoPay", YESTERDAY)]
+
+
+@pytest.mark.parametrize("answer", ["tanggal 31 februari 2026", "tanggalnya 40/13/2026", "tanggal 1 januari 2999"])
+async def test_impossible_date_changes_nothing(bot: Bot, answer: str) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    reply = await bot.say(answer)
+    assert "tanggal itu tidak bisa dipakai" in reply.lower() and YESTERDAY.isoformat() in reply
+    await bot.say("ya")
+    assert (await bot.recorded())[0][4] == YESTERDAY
+
+
+@pytest.mark.parametrize("text", ["beli bensin 20rb kemarin", "rapat tanggal 20 november"])
+async def test_a_date_in_another_message_is_not_a_correction(bot: Bot, text: str) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    assert await bot.say(text) == "jawaban LLM biasa"
+    assert await bot.recorded() == []
+
+
+async def test_same_receipt_again_warns_before_recording(bot: Bot) -> None:
+    assert "sudah ada" not in (await bot.photo(_receipt(payment="Tunai"))).lower()
+    await bot.say("ya")
+    reply = await bot.photo(_receipt())
+    assert "sudah ada" in reply.lower() and "TOKO MAJU JAYA, Kas" in reply
+    assert len(await bot.recorded()) == 1
+    await bot.say("bca")
+    assert len(await bot.recorded()) == 2  # memang dua pembelian yang sama
+
+
+@pytest.mark.parametrize("change", [{"total": 74_000}, {"date": now_local().date().isoformat()}])
+async def test_different_total_or_date_is_not_a_repeat(bot: Bot, change: dict) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    await bot.say("ya")
+    assert "sudah ada" not in (await bot.photo(_receipt(**change))).lower()
+
+
+async def test_correction_can_reveal_a_repeat(bot: Bot) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    await bot.say("ya")
+    await bot.photo(_receipt(total=None))
+    assert "sudah ada" in (await bot.say("74.500")).lower()
+
+
+async def test_income_or_deleted_expense_is_not_a_repeat(bot: Bot) -> None:
+    await bot.svc.add_income(OWNER, Decimal(74_500), account_id=(await bot.svc.get_accounts(OWNER))[0].id)
+    await bot.photo(_receipt(payment="Tunai"))
+    await bot.say("ya")
+    expense = next(t for t in await bot.svc.get_recent_transactions(OWNER) if t.description == "TOKO MAJU JAYA")
+    await bot.svc.delete_transaction(OWNER, expense.id)
+    assert "sudah ada" not in (await bot.photo(_receipt())).lower()
+    assert "sudah ada" not in (await bot.photo(_receipt(date=now_local().date().isoformat()))).lower()

@@ -99,6 +99,7 @@
  {"id": "struk/panjang", "status": "pass"},
  {"id": "struk/terpotong", "status": "pass"},
  {"id": "struk/koreksi", "status": "pass"},
+ {"id": "struk/koreksi-tanggal", "status": "pass"},
  {"id": "struk/batal", "status": "pass"},
  {"id": "struk/ganti-topik", "status": "pass"},
  {"id": "struk/ya-untuk-hapus", "status": "pass"},

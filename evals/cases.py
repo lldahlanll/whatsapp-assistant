@@ -180,6 +180,8 @@ CASES: tuple[Case, ...] = (
          new=(Tx("expense", 74_500, "Kas", on=date(2026, 12, 27)),)),
     Case("struk/koreksi", ("", "totalnya tujuh puluh lima ribu", "ya"), photo="minimarket",
          new=(Tx("expense", 75_000, "Kas", on=date(2026, 12, 27)),)),
+    Case("struk/koreksi-tanggal", ("", "tanggalnya 20 desember 2026", "ya"), photo="minimarket",
+         new=(Tx("expense", 74_500, "Kas", on=date(2026, 12, 20)),)),
     Case("struk/batal", ("", "ga jadi", "ya"), photo="minimarket"),
     Case("struk/ganti-topik", ("", "beli kopi 20rb pake gopay"), photo="minimarket", new=_exp(20_000, "GoPay")),
     Case("struk/ya-untuk-hapus", ("", "hapus transaksi bensin", "ya"), photo="minimarket", gone=(BENSIN,)),
