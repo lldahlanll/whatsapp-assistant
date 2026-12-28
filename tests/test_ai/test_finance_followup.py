@@ -1,0 +1,143 @@
+"""Jawaban pendek atas pertanyaan bot ("Yang 7rb") tetap urusan finance, dan klaim hapus palsu ditahan.
+
+Kejadian nyata: "Yang 7rb" diputuskan classifier (yang tidak melihat percakapan) sebagai obrolan, lalu model
+tanpa tool menjawab "telah dihapus" padahal transaksinya masih ada.
+"""
+
+import json
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+
+from whatsapp_platform.application.use_cases.ai_reply import AIReplyUseCase
+from whatsapp_platform.domain.entities.message import Message, MessageDirection
+from whatsapp_platform.domain.value_objects.jid import JID
+from whatsapp_platform.domain.value_objects.message_content import TextContent
+from whatsapp_platform.infrastructure.ai.claim_guard import UNBACKED_DELETE_REPLY, is_delete_claim
+from whatsapp_platform.infrastructure.ai.intent_classifier import IntentDecision
+from whatsapp_platform.infrastructure.ai.interfaces import AIResponse
+
+USER = JID.parse("628123456789@s.whatsapp.net")
+ASK = "Ada tiga transaksi kopi:\n- Rp 2.000\n- Rp 7.000\n\nTransaksi mana yang ingin dihapus?"
+FAKE = "Transaksi *kopi* sebesar *Rp 7.000* pada 2026\u201112\u201127 telah dihapus."
+
+
+def _msg(text: str, outbound: bool = False, age: timedelta = timedelta(0), msg_id: str = "") -> Message:
+    return Message(
+        id=msg_id or text[:20], chat_jid=USER, sender_jid=USER, content=TextContent(text=text),
+        direction=MessageDirection.OUTBOUND if outbound else MessageDirection.INBOUND,
+        timestamp=datetime.now(UTC) - age, push_name="Alice",
+    )
+
+
+def _use_case(history: list[Message], reply: str = "ok", ran: tuple[str, ...] = ()):
+    """history: terbaru dulu, seperti dari database. ran: tool yang sukses dijalankan LLM."""
+    ai = AsyncMock()
+    resp = AIResponse(text=reply, provider_used="x", key_index_used=0, token_usage=None, latency_ms=1.0)
+
+    async def with_tools(**kwargs):
+        for name in ran:
+            await kwargs["tool_executor"].execute(tool_name=name, arguments={}, user_jid=None, chat_jid=None)
+        return resp
+
+    ai.generate_reply = AsyncMock(return_value=resp)
+    ai.generate_reply_with_tools = AsyncMock(side_effect=with_tools)
+    executor = AsyncMock(is_enabled=True)
+    executor.execute = AsyncMock(return_value=json.dumps({"status": "success"}))
+    conv = AsyncMock()
+    conv.execute = AsyncMock(side_effect=lambda _chat, limit: history[:limit])
+    classifier = AsyncMock()
+    classifier.classify = AsyncMock(return_value=IntentDecision(intent="chat", tool_names=[]))
+    return AIReplyUseCase(ai_service=ai, get_conv_uc=conv, tool_executor=executor, intent_classifier=classifier), ai
+
+
+def _history(trigger: Message, request: str = "Hapus transaksi kopi", ask: str = ASK) -> list[Message]:
+    return [trigger, _msg(ask, outbound=True), _msg(request)]
+
+
+@pytest.mark.parametrize("text", ["Yang 7rb", "2", "yang 7rb aja", "nomor 2 aja ya", "yg kopi 7rb bca"])
+async def test_choice_after_delete_question_gets_delete_tools(text: str) -> None:
+    trigger = _msg(text)
+    uc, ai = _use_case(_history(trigger))
+    await uc.execute(str(USER), trigger)
+    names = {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+    assert {"finance_get_transaction_detail", "finance_delete_transaction"} <= names
+
+
+async def test_choice_after_budget_question_gets_budget_tools() -> None:
+    trigger = _msg("500rb")
+    uc, ai = _use_case(_history(trigger, "atur budget hiburan", "Berapa nominal budget hiburan?"))
+    await uc.execute(str(USER), trigger)
+    assert "finance_create_budget" in {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+
+
+async def test_new_expense_right_after_a_delete_can_still_be_recorded() -> None:
+    trigger = _msg("kopi 20rb")
+    uc, ai = _use_case(_history(trigger))
+    await uc.execute(str(USER), trigger)
+    assert "finance_add_expense" in {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+
+
+async def test_old_finance_reply_does_not_capture_a_new_message() -> None:
+    trigger = _msg("3 orang")
+    uc, ai = _use_case([trigger, _msg(ASK, outbound=True, age=timedelta(hours=2))])
+    await uc.execute(str(USER), trigger)
+    ai.generate_reply_with_tools.assert_not_called()
+
+
+@pytest.mark.parametrize("ran", [(), ("finance_get_transaction_detail",)])
+async def test_fabricated_delete_is_replaced(ran: tuple[str, ...]) -> None:
+    trigger = _msg("Yang 7rb")
+    uc, _ = _use_case(_history(trigger), FAKE, ran)
+    assert (await uc.execute(str(USER), trigger)).text == UNBACKED_DELETE_REPLY
+
+
+async def test_fabricated_delete_is_replaced_without_tools() -> None:
+    trigger = _msg("yang itu tolong dibersihkan sekarang juga")
+    uc, ai = _use_case([trigger], FAKE)
+    assert (await uc.execute(str(USER), trigger)).text == UNBACKED_DELETE_REPLY
+    ai.generate_reply.assert_awaited_once()
+
+
+async def test_real_delete_is_kept() -> None:
+    trigger = _msg("Ya")
+    uc, _ = _use_case(_history(trigger), FAKE, ("finance_delete_transaction",))
+    assert (await uc.execute(str(USER), trigger)).text == FAKE
+
+
+async def test_fake_delete_next_to_a_real_expense_keeps_the_real_confirmation() -> None:
+    trigger = _msg("catat makan 5rb dan hapus kopi")
+    uc, _ = _use_case([trigger], f"Makan tercatat. {FAKE}", ("finance_add_expense",))
+    text = (await uc.execute(str(USER), trigger)).text
+    assert text.startswith("Makan tercatat.")
+    assert "belum ada data yang dihapus" in text
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        FAKE,
+        "Transaksi *-Rp 7.000* (ID TXN\u201120261227\u2011ABC123) sudah dihapus.",
+        "Budget hiburan berhasil dihapus.",
+        "Rekening GoPay sudah saya hapus.",
+        "Transaksi kopi dihapus.",
+    ],
+)
+def test_delete_claims_are_detected(reply: str) -> None:
+    assert is_delete_claim(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        ASK,
+        "Silakan pilih nomor transaksi yang ingin dihapus.",
+        "Transaksi kopi belum berhasil dihapus.",
+        "Transaksi itu tidak bisa dihapus.",
+        "Saldo rekening akan dikembalikan. Yakin ingin menghapusnya?",
+        "File di laptopmu sudah dihapus.",
+    ],
+)
+def test_questions_and_honest_replies_are_not_delete_claims(reply: str) -> None:
+    assert not is_delete_claim(reply)

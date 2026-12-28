@@ -85,6 +85,12 @@ def _as_bool(value: Any) -> bool:
     return str(value).strip().lower() in _TRUTHY
 
 
+def _transaction_id_arg(args: dict) -> str:
+    """ID transaksi dari LLM; tanda hubung tipografis (U+2010..U+2015, U+2212) dijadikan '-' biasa."""
+    raw = args.get("transaction_id") or args.get("tx_id") or args.get("id") or ""
+    return re.sub("[\u2010-\u2015\u2212]", "-", str(raw)).strip()
+
+
 def _idempotency_key(message_id: str | None, tool_name: str, args: dict) -> str | None:
     """Kunci anti-dobel dari ID pesan WhatsApp + isi transaksi.
 
@@ -513,6 +519,7 @@ class FinanceToolExecutor:
             "amount": float(amount),
             "from_account": from_acc.name,
             "to_account": to_acc.name,
+            "description": tx.description,
             "from_new_balance": float(updated_from.balance) if updated_from else None,
             "to_new_balance": float(updated_to.balance) if updated_to else None,
             "message": (
@@ -596,8 +603,12 @@ class FinanceToolExecutor:
         account_name: str | None = args.get("account_name")
         if account_name:
             acc = await self._svc.find_account_by_name(owner_jid, account_name)
-            if acc:
-                account_id = acc.id
+            if not acc:
+                known = ", ".join(a.name for a in await self._svc.get_accounts(owner_jid)) or "belum ada"
+                raise AccountNotFoundError(
+                    f"Rekening '{account_name}' tidak ditemukan. Rekening yang terdaftar: {known}."
+                )
+            account_id = acc.id
 
         # Filter kategori → resolve ke category_id
         category_id = None
@@ -608,6 +619,11 @@ class FinanceToolExecutor:
                 if c.name.lower() == category_name.lower() or category_name.lower() in c.name.lower():
                     category_id = c.id
                     break
+            if category_id is None:
+                known = ", ".join(c.name for c in cats)
+                raise CategoryNotFoundError(
+                    f"Kategori '{category_name}' tidak ditemukan. Kategori yang tersedia: {known}."
+                )
 
         # date_from / date_to adalah tanggal lokal; date_to inklusif sampai akhir hari.
         day_from = parse_local_date(args.get("date_from"))
@@ -866,7 +882,7 @@ class FinanceToolExecutor:
         }, ensure_ascii=False)
 
     async def _update_transaction(self, owner_jid: str, args: dict) -> str:
-        tx_id: str = args.get("transaction_id") or args.get("tx_id") or args.get("id", "")
+        tx_id = _transaction_id_arg(args)
         if not tx_id:
             return json.dumps({
                 "status": "error",
@@ -985,7 +1001,7 @@ class FinanceToolExecutor:
             TransactionNotFoundError,
         )
 
-        tx_id: str = args.get("transaction_id") or args.get("tx_id") or args.get("id", "")
+        tx_id = _transaction_id_arg(args)
         if not tx_id:
             return json.dumps({
                 "status": "error",
@@ -1145,6 +1161,7 @@ class FinanceToolExecutor:
         return json.dumps(
             {
                 "status": "success",
+                "category": category_name,
                 "message": f"Budget kategori '{category_name}' untuk {month_name} {year} berhasil dihapus.",
             },
             ensure_ascii=False,

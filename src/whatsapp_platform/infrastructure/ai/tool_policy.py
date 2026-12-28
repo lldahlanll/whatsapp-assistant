@@ -16,6 +16,38 @@ if TYPE_CHECKING:
 # Pemetaan alat bantu berdasarkan nama untuk pencarian cepat
 _FINANCE_TOOL_MAP: dict[str, ToolDefinition] = {t.name: t for t in FINANCE_TOOLS}
 
+_MUTATION_TOOL_NAMES: tuple[str, ...] = (
+    "finance_add_expense",
+    "finance_add_income",
+    "finance_transfer",
+    "finance_get_balance",
+    "finance_get_accounts",
+    "finance_get_categories",
+)
+_BARE_DELETE_WORDS = frozenset({"hapus", "aja", "saja", "itu", "ini", "dong", "deh", "sekarang", "tolong"})
+_EDIT_TOOL_NAMES: tuple[str, ...] = (
+    "finance_get_transaction_detail",
+    "finance_update_transaction",
+    "finance_delete_transaction",
+    "finance_get_transactions",
+)
+
+# "ganti oli motor 150rb" / "bayar edit video 200rb": ada nominal tetapi tidak ada kata koreksi yang
+# tegas, jadi bisa saja pengeluaran baru. Nominal tanpa satuan dibatasi agar tanggal/ID tidak ikut.
+_AMOUNT = re.compile(
+    r"\brp\.?\s*\d|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|(?<![\w.-])(?:\d{1,3}(?:\.\d{3})+|\d{4,})(?![\w-])",
+    re.IGNORECASE,
+)
+_CLEAR_EDIT = re.compile(
+    r"\b(?:(?:di|meng)?(?:ubah|hapus|koreksi)(?:kan|in)?|revisi|salah|batal(?:kan|in)?|cancel|jadi"
+    r"|edit\s+(?:transaksi|catatan|harga|nominal))\b",
+    re.IGNORECASE,
+)
+
+
+def _may_be_new_transaction(lower: str) -> bool:
+    return bool(_AMOUNT.search(lower)) and not _CLEAR_EDIT.search(lower)
+
 
 def select_tools(
     intent: IntentType, text: str, finance_tool_names: list[str] | None = None
@@ -34,6 +66,18 @@ def select_tools(
         return chosen or _select_finance_tools(lower)
 
     return None
+
+
+def select_followup_tool_names(text: str, earlier_requests: list[str]) -> list[str] | None:
+    """Tool untuk jawaban pendek atas balasan finance bot ("Yang 7rb"); None bila teksnya jelas sendiri.
+
+    ``earlier_requests``: pesan user sebelumnya, terbaru dulu. Tool dari permintaan terakhir yang jelas
+    digabung dengan tool catat dan ubah, karena "kopi 20rb" bisa juga pengeluaran baru.
+    """
+    if match_finance_tools(text.lower()):
+        return None
+    earlier = next((tools for t in earlier_requests if (tools := match_finance_tools(t.lower()))), [])
+    return list(dict.fromkeys([*(t.name for t in earlier), *_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES]))
 
 
 def _select_finance_tools(lower: str) -> list[ToolDefinition]:
@@ -79,10 +123,14 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     # Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi;
     # "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi.
     words = re.findall(r"\w+", lower)
-    is_confirmation = len(words) <= 3 and any(kw in words for kw in (
-        "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
-        "yakin", "benar", "betul", "setuju", "hapus"
-    ))
+    # "hapus aja" menjawab konfirmasi, tetapi "hapus budget hiburan" adalah perintah baru.
+    is_confirmation = len(words) <= 3 and (
+        any(kw in words for kw in (
+            "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
+            "yakin", "benar", "betul", "setuju",
+        ))
+        or ("hapus" in words and set(words) <= _BARE_DELETE_WORDS)
+    )
     is_kategori_query = any(kw in lower for kw in ("kategori", "kategori apa"))
     is_category_manage = "kategori" in lower and any(kw in lower for kw in (
         "tambah", "buat", "bikin", "baru", "hapus", "buang",
@@ -119,6 +167,9 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
             "finance_get_categories",
             "finance_create_category",
         ]
+    elif is_modify_or_delete and _may_be_new_transaction(lower):
+        # LLM yang memutuskan: catat baru atau ubah transaksi lama.
+        names = [*_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES]
     elif is_modify_or_delete:
         # Tentukan lebih spesifik: hapus rekening vs hapus transaksi vs hapus budget
         if any(kw in lower for kw in ("rekening", "akun", "dompet", "kas")):
@@ -126,12 +177,7 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
         elif any(kw in lower for kw in BUDGET_TERMS):
             names = ["finance_delete_budget", "finance_list_budgets"]
         else:
-            names = [
-                "finance_get_transaction_detail",
-                "finance_update_transaction",
-                "finance_delete_transaction",
-                "finance_get_transactions",
-            ]
+            names = list(_EDIT_TOOL_NAMES)
     elif is_history_query:
         names = ["finance_get_transactions"]
     elif is_account_query:
@@ -139,14 +185,7 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     elif is_kategori_query:
         names = ["finance_get_categories"]
     elif is_mutation:
-        names = [
-            "finance_add_expense",
-            "finance_add_income",
-            "finance_transfer",
-            "finance_get_balance",
-            "finance_get_accounts",
-            "finance_get_categories",
-        ]
+        names = list(_MUTATION_TOOL_NAMES)
     elif is_report:
         names = [
             "finance_get_monthly_report",
