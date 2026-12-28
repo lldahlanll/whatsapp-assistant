@@ -14,9 +14,15 @@ from whatsapp_platform.application.use_cases.ai_reply import AIReplyUseCase
 from whatsapp_platform.domain.entities.message import Message, MessageDirection
 from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.domain.value_objects.message_content import TextContent
-from whatsapp_platform.infrastructure.ai.claim_guard import UNBACKED_DELETE_REPLY, is_delete_claim
-from whatsapp_platform.infrastructure.ai.intent_classifier import IntentDecision
+from whatsapp_platform.infrastructure.ai.claim_guard import (
+    UNBACKED_DELETE_REPLY,
+    UNBACKED_SAVE_REPLY,
+    is_delete_claim,
+    is_save_claim,
+)
+from whatsapp_platform.infrastructure.ai.intent_classifier import IntentDecision, needs_llm_classification
 from whatsapp_platform.infrastructure.ai.interfaces import AIResponse
+from whatsapp_platform.infrastructure.ai.tool_policy import select_tools
 
 USER = JID.parse("628123456789@s.whatsapp.net")
 ASK = "Ada tiga transaksi kopi:\n- Rp 2.000\n- Rp 7.000\n\nTransaksi mana yang ingin dihapus?"
@@ -56,7 +62,7 @@ def _history(trigger: Message, request: str = "Hapus transaksi kopi", ask: str =
     return [trigger, _msg(ask, outbound=True), _msg(request)]
 
 
-@pytest.mark.parametrize("text", ["Yang 7rb", "2", "yang 7rb aja", "nomor 2 aja ya", "yg kopi 7rb bca"])
+@pytest.mark.parametrize("text", ["Yang 7rb", "2", "yang 7rb aja", "nomor 2 aja ya", "yg kopi 7rb bca", "pake yang kas aja"])
 async def test_choice_after_delete_question_gets_delete_tools(text: str) -> None:
     trigger = _msg(text)
     uc, ai = _use_case(_history(trigger))
@@ -141,3 +147,77 @@ def test_delete_claims_are_detected(reply: str) -> None:
 )
 def test_questions_and_honest_replies_are_not_delete_claims(reply: str) -> None:
     assert not is_delete_claim(reply)
+
+
+# ── Klaim "tersimpan" tanpa bukti ─────────────────────────────────────────────
+
+FAKE_SAVE = "*Catatan tersimpan*: Budi bayar parkir tunai. Berapa nominalnya?"
+
+
+async def test_fabricated_save_is_replaced() -> None:
+    trigger = _msg("parkir pake kas ya kemarin sore itu")
+    uc, _ = _use_case([trigger], FAKE_SAVE)
+    assert (await uc.execute(str(USER), trigger)).text == UNBACKED_SAVE_REPLY
+
+
+async def test_saved_statement_backed_by_a_tool_is_kept() -> None:
+    trigger = _msg("cek pengeluaran kemarin")
+    uc, _ = _use_case([trigger], "Bensin sudah dicatat kemarin.", ("finance_get_transactions",))
+    assert (await uc.execute(str(USER), trigger)).text == "Bensin sudah dicatat kemarin."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        FAKE_SAVE,
+        "Catatan tersimpan: bensin kemarin dibayar pakai BCA, bukan cash.",
+        "Oke, sudah aku catat ya.",
+        "Pengeluaran parkir sudah dicatat.",
+        "Siap, transaksi tercatat.",
+    ],
+)
+def test_save_claims_are_detected(reply: str) -> None:
+    assert is_save_claim(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Oke, nggak aku catat.",
+        "Belum ada transaksi yang tercatat.",
+        "Mau aku catat sebagai pengeluaran?",
+        "Catat pengeluaranmu tiap hari biar kebiasaan.",
+        "Apakah transaksi ini sudah dicatat?",
+    ],
+)
+def test_honest_replies_are_not_save_claims(reply: str) -> None:
+    assert not is_save_claim(reply)
+
+
+# ── Tool untuk "ya" dan koreksi ───────────────────────────────────────────────
+
+
+async def test_yes_after_llm_asked_by_itself_can_still_find_the_transaction() -> None:
+    trigger = _msg("ya")
+    uc, ai = _use_case(_history(trigger, "hapus transaksi bensin", "Yakin ingin menghapus transaksi bensin?"))
+    await uc.execute(str(USER), trigger)
+    names = {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+    assert {"finance_get_transaction_detail", "finance_delete_transaction", "finance_delete_account"} <= names
+
+
+async def test_yes_to_an_offer_to_record_gets_the_record_tool() -> None:
+    trigger = _msg("ya")
+    uc, ai = _use_case(_history(trigger, "bayar laundry 40rb", "Mau aku catat transaksi ini dari Kas?"))
+    await uc.execute(str(USER), trigger)
+    assert "finance_add_expense" in {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+
+
+@pytest.mark.parametrize("picked", ["finance_update_transaction", "finance_delete_transaction"])
+def test_edit_tool_picked_by_classifier_comes_with_the_search_tool(picked: str) -> None:
+    names = {t.name for t in select_tools("finance", "eh salah, harusnya 16rb", [picked]) or []}
+    assert {picked, "finance_get_transaction_detail"} <= names
+
+
+@pytest.mark.parametrize("text", ["parkir goceng pake kas", "tadi abis dua puluh ribu", "dikasih om sejuta"])
+def test_amount_in_words_goes_to_the_classifier(text: str) -> None:
+    assert needs_llm_classification(text, "chat")

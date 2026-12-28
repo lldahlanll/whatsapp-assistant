@@ -29,7 +29,12 @@ logger = structlog.get_logger()
 
 # Pesan "chat" yang mengandung angka atau kata tanya jumlah mungkin transaksi/cek saldo
 # yang tidak tertangkap kata kunci finance ("tadi abis 20rb buat makan").
-_MONEY_HINT_PATTERN = re.compile(r"\d|\b(?:berapa|sisa|abis|habis|ngabisin)\b", re.IGNORECASE)
+# Nominal juga sering ditulis dengan kata: "parkir goceng", "dikasih om sejuta".
+_MONEY_HINT_PATTERN = re.compile(
+    r"\d|\b(?:berapa|sisa|abis|habis|ngabisin|seceng|noceng|goceng|ceban|goban|gocap|cepek|gopek"
+    r"|(?:se)?ribu|rebu|(?:se)?juta|(?:se)?puluh|(?:se)?ratus)\b",
+    re.IGNORECASE,
+)
 
 
 def needs_llm_classification(text: str, intent: str) -> bool:

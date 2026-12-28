@@ -69,7 +69,7 @@ _DELETE_NOUN = re.compile(rf"(?i)\b(?:{_FINANCE_NOUN}|kategori|txn)|\brp\b")
 _DELETE_DONE = re.compile(
     r"(?i)\b(?:telah|sudah|udah|berhasil)\s+(?:(?:berhasil|saya|aku)\s+)?(?:di|ku)?hapus\b|\bdihapus\W*$"
 )
-_NOT_DONE = re.compile(r"(?i)\b(?:belum|tidak|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b")
+_NOT_DONE = re.compile(r"(?i)\b(?:belum|tidak|nggak|enggak|gak|ga|bukan|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b")
 
 UNBACKED_DELETE_REPLY = (
     "Maaf, belum ada data yang dihapus barusan. "
@@ -86,6 +86,34 @@ def is_delete_claim(reply: str | None) -> bool:
     return any(
         _DELETE_NOUN.search(line) and _DELETE_DONE.search(line) and not _NOT_DONE.search(line)
         for line in (reply or "").replace("*", "").splitlines()
+    )
+
+
+# ── Pencatatan ────────────────────────────────────────────────────────────────
+# "Catatan tersimpan: parkir" tanpa satu tool pun yang sukses.
+
+_SAVE_DONE = re.compile(
+    r"(?i)\bcatatan\s+(?:sudah\s+|telah\s+|berhasil\s+)?(?:tersimpan|disimpan)\b"
+    r"|\b(?:sudah|telah|udah|berhasil)\s+(?:berhasil\s+|saya\s+|aku\s+)?(?:di|ter|ku)?(?:catat|simpan)\b"
+    r"|\b(?:transaksi|pengeluaran|pemasukan)\s+(?:dicatat|tercatat|tersimpan)\b"
+)
+
+UNBACKED_SAVE_REPLY = (
+    "Maaf, belum ada yang tercatat barusan. "
+    "Coba ulangi dengan nominal dan rekeningnya, contoh: _'parkir 5rb pakai kas'_."
+)
+
+
+def is_save_claim(reply: str | None) -> bool:
+    """True bila balasan menyatakan sesuatu sudah dicatat/disimpan.
+
+    Pemanggil wajib memastikan tidak ada tool apa pun yang sukses di giliran ini.
+    """
+    return any(
+        (claim := _SAVE_DONE.search(sentence))
+        and not _NOT_DONE.search(sentence, 0, claim.end())  # "..., bukan cash" sesudahnya bukan penyangkalan
+        and not sentence.endswith("?")
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", (reply or "").replace("*", ""))
     )
 
 
@@ -106,6 +134,7 @@ _REMINDER_CLAIM = re.compile(
     r"(ingatkan|ingetin|ingatin|kabari|kabarin|beritahu|kasih tahu)\b"
     r"|\b(aku|saya)\s+(akan\s+)?(ingatkan|ingetin|ingatin|kabari|kabarin)\s+(kamu|kak|kakak|anda|lagi|nanti|\d)"
     r"|\bkuingatkan\b"
+    r"|\b(sudah|telah|udah)\s+(saya\s+|aku\s+|ku)?(buat|bikin|set|pasang|jadwal)(kan|in)?\s+(pengingat|reminder|alarm)"
     r")"
 )
 

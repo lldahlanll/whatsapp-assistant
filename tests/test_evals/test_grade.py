@@ -69,6 +69,12 @@ def test_balance_change_of_existing_account_is_not_an_account_change() -> None:
     assert _grade(Case("x/a", ("m",)), State(accounts={"BCA": 5}), State(accounts={"BCA": 3})) == []
 
 
+def test_new_account_name_ignores_letter_case_but_not_balance() -> None:
+    case = Case("x/a", ("m",), accounts={"Jago": 5})
+    assert _grade(case, State(), State(accounts={"jago": 5})) == []
+    assert _grade(case, State(), State(accounts={"jago": 6}))
+
+
 def test_deleted_budget_reminder_tools_and_reply() -> None:
     assert _grade(Case("x/a", ("m",), budgets={"Hiburan": None}), State(budgets={"Hiburan": 5}), State()) == []
     assert _grade(Case("x/a", ("m",), reminder="air"), State(), State(reminders=["Bayar Air"])) == []

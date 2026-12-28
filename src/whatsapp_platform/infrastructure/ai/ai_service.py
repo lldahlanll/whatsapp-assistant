@@ -32,12 +32,19 @@ from whatsapp_platform.infrastructure.ai.interfaces import (
 from whatsapp_platform.infrastructure.ai.key_pool import KeyPool
 from whatsapp_platform.infrastructure.ai.metrics_logger import log_ai_metrics
 from whatsapp_platform.infrastructure.ai.provider_strategy import IProviderStrategy
+from whatsapp_platform.infrastructure.ai.tool_policy import count_amounts
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 
 if TYPE_CHECKING:
     from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 
 logger = structlog.get_logger()
+
+RECORD_TOOL_NAMES = frozenset({"finance_add_expense", "finance_add_income", "finance_transfer"})
+MAX_ITERATIONS_PER_MESSAGE = 8
+MORE_TRANSACTIONS_HINT = (
+    "\nIf the user's message contains another transaction that is not recorded yet, call its tool now."
+)
 
 
 class DailyUsageCounter:
@@ -388,6 +395,20 @@ class AIService:
                 user_text=user_text,
             )
 
+        # "makan 30rb dan parkir 5rb": LLM sering memanggil tool satu per satu, jadi jangan berhenti di yang pertama.
+        amounts = max(1, count_amounts(user_text))
+        if amounts > 1:
+            max_tool_iterations = max(max_tool_iterations, min(amounts + 1, MAX_ITERATIONS_PER_MESSAGE))
+        recorded: dict[str, str] = {}
+        record_failed = False
+
+        def with_confirmations(final: AIResponse) -> AIResponse:
+            """Yang sudah tercatat dilaporkan apa adanya; teks LLM ikut hanya bila bertanya atau ada yang gagal."""
+            if recorded:
+                extra = [final.text] if final.text and (record_failed or "?" in final.text) else []
+                final.text = "\n\n".join([*recorded.values(), *extra])
+            return final
+
         while iterations < max_tool_iterations:
             response = await self._call_provider_with_retry(
                 chat_jid=chat_jid,
@@ -409,7 +430,7 @@ class AIService:
                 ):
                     logger.warning("Blocked unbacked finance success claim", chat=chat_jid, intent=intent)
                     response.text = UNBACKED_CLAIM_REPLY
-                return response
+                return with_confirmations(response)
 
             # LLM requested tool execution(s)
             logger.info(
@@ -424,65 +445,53 @@ class AIService:
                 tool_calls=[{"name": tc.name, "args": tc.arguments} for tc in response.tool_calls],
             )
 
-            # Check for fast-path confirmation template (avoiding 2nd LLM call for simple mutations)
-            if len(response.tool_calls) == 1:
-                tc = response.tool_calls[0]
+            is_group = bool(getattr(wa_chat_jid, "is_group", False))
+            curr_messages.append(
+                ProviderMessage(
+                    role="assistant",
+                    content=response.text or "",
+                    tool_calls=response.tool_calls,
+                    raw_parts=response.raw_parts,
+                )
+            )
+            all_recorded = True
+            fast_path_reply: str | None = None
+            for tc in response.tool_calls:
                 tool_output = await run_tool(tc)
-                is_group = bool(getattr(wa_chat_jid, "is_group", False))
                 fast_path_reply = try_finance_mutation_fast_path(tc.name, tool_output, is_group=is_group)
-                if fast_path_reply:
-                    logger.info(
-                        "Finance mutation fast-path confirmation generated locally (skipped 2nd LLM call)",
-                        chat=chat_jid,
-                        tool=tc.name,
-                    )
-                    return AIResponse(
-                        text=fast_path_reply,
-                        provider_used=response.provider_used,
-                        key_index_used=response.key_index_used,
-                        token_usage=response.token_usage,
-                        latency_ms=response.latency_ms,
-                    )
+                if tc.name in RECORD_TOOL_NAMES:
+                    if fast_path_reply:
+                        # Kunci argumen: panggilan yang sama persis tidak dikonfirmasi dua kali.
+                        recorded[json.dumps([tc.name, tc.arguments], sort_keys=True, default=str)] = fast_path_reply
+                    else:
+                        record_failed = True
+                all_recorded = all_recorded and tc.name in RECORD_TOOL_NAMES and fast_path_reply is not None
+                content = compact_tool_result(tc.name, tool_output, max_chars=max_tool_result_chars)
+                if amounts > 1:
+                    content += MORE_TRANSACTIONS_HINT
+                curr_messages.append(
+                    ProviderMessage(role="tool", content=content, tool_call_id=tc.id, name=tc.name)
+                )
 
-                # Not fast-path, append compacted result
-                compacted_output = compact_tool_result(tc.name, tool_output, max_chars=max_tool_result_chars)
-                curr_messages.append(
-                    ProviderMessage(
-                        role="assistant",
-                        content=response.text or "",
-                        tool_calls=response.tool_calls,
-                        raw_parts=response.raw_parts,
-                    )
+            # Konfirmasi dibuat lokal (tanpa panggilan LLM lagi), kecuali pesan masih memuat transaksi lain.
+            local_reply: list[str] | None = None
+            if all_recorded and len(recorded) >= amounts:
+                local_reply = list(recorded.values())
+            elif len(response.tool_calls) == 1 and fast_path_reply and not all_recorded:
+                local_reply = [*recorded.values(), fast_path_reply]
+            if local_reply:
+                logger.info(
+                    "Finance mutation fast-path confirmation generated locally (skipped 2nd LLM call)",
+                    chat=chat_jid,
+                    tool=response.tool_calls[-1].name,
                 )
-                curr_messages.append(
-                    ProviderMessage(
-                        role="tool",
-                        content=compacted_output,
-                        tool_call_id=tc.id,
-                        name=tc.name,
-                    )
+                return AIResponse(
+                    text="\n\n".join(local_reply),
+                    provider_used=response.provider_used,
+                    key_index_used=response.key_index_used,
+                    token_usage=response.token_usage,
+                    latency_ms=response.latency_ms,
                 )
-            else:
-                # Multiple tool calls requested
-                curr_messages.append(
-                    ProviderMessage(
-                        role="assistant",
-                        content=response.text or "",
-                        tool_calls=response.tool_calls,
-                        raw_parts=response.raw_parts,
-                    )
-                )
-                for tc in response.tool_calls:
-                    tool_output = await run_tool(tc)
-                    compacted_output = compact_tool_result(tc.name, tool_output, max_chars=max_tool_result_chars)
-                    curr_messages.append(
-                        ProviderMessage(
-                            role="tool",
-                            content=compacted_output,
-                            tool_call_id=tc.id,
-                            name=tc.name,
-                        )
-                    )
 
             iterations += 1
 
@@ -492,7 +501,7 @@ class AIService:
             chat=chat_jid,
             iterations=iterations,
         )
-        return await self._call_provider_with_retry(
+        final = await self._call_provider_with_retry(
             chat_jid=chat_jid,
             messages=curr_messages,
             model_override=model_override,
@@ -502,6 +511,7 @@ class AIService:
             llm_call_number=iterations + 1,
             total_llm_calls=iterations + 1,
         )
+        return with_confirmations(final)
 
     # ------------------------------------------------------------------
     # Observability

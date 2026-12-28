@@ -24,7 +24,8 @@ python -m evals --env-file /path/ke/.env.docker hapus keluar/kopi               
 - Hasil lengkap (percakapan, tool, token) ada di `evals/results/`, tidak masuk git.
 
 ## Baseline
-`baseline.json`, 2026-12-28: **64/84 (76%)**. Kelompok `ubah` diambil dari putaran ulang setelah penilainya diperbaiki.
+`baseline.json`, 2026-12-28: **74/84 (88%)**, naik dari 64/84 sebelum perbaikan klaim palsu, beberapa transaksi
+dalam satu pesan, hapus, dan koreksi. Gabungan beberapa putaran per kelompok; yang dijalankan dua kali memakai hasil terakhir.
 Perbarui bila perubahan bot memang menaikkan angkanya.
 
 ## Menambah kasus

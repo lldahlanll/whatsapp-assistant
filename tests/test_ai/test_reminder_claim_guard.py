@@ -31,6 +31,8 @@ INCIDENT_REPLY = "*Pengingat diset*: 5 menit lagi, kamu mau makan."
         ("kabari aku 10 menit lagi", "Oke, aku akan kabari kamu 10 menit lagi."),
         ("besok pagi ingatkan meeting", "Reminder meeting sudah dibuat untuk besok pagi."),
         ("alarm jam 5", "Alarm jam 5 berhasil dipasang."),
+        ("ingetin bayar air besok jam 9", "Bayar air, besok 09:00.\n\nSaya sudah buat pengingatnya."),
+        ("ingetin bayar air besok jam 9", "Oke, sudah aku pasang alarm jam 9."),
     ],
 )
 def test_fabricated_reminder_claims_are_flagged(user, reply):
@@ -42,6 +44,7 @@ def test_fabricated_reminder_claims_are_flagged(user, reply):
     [
         ("halo apa kabar", "Pengingat: jangan lupa istirahat! Kabar baik."),  # tanpa permintaan pengingat
         ("ingetin minum obat jam 8", "Maaf, aku belum bisa menyimpan pengingat itu."),
+        ("ingetin minum obat jam 8", "Jam berapa mau dibuat pengingatnya?"),
         ("ingat ya aku suka kopi", "Oke, sudah kucatat kalau kamu suka kopi."),
         ("cara bikin alarm di hp gimana?", "Buka aplikasi Jam, lalu ketuk tombol tambah."),
     ],

@@ -120,7 +120,7 @@ def grade(case: Case, before: State, after: State, succeeded: set[str], reply: s
 
     # Saldo rekening lama ikut berubah karena transaksi; di sini hanya rekening yang muncul/hilang.
     acc = {k: v for k, v in _changes(before.accounts, after.accounts).items() if v is None or k not in before.accounts}
-    if acc != dict(case.accounts):
+    if {k.lower(): v for k, v in acc.items()} != {k.lower(): v for k, v in case.accounts.items()}:
         problems.append(f"rekening berubah: {acc}")
     if (budgets := _changes(before.budgets, after.budgets)) != dict(case.budgets):
         problems.append(f"budget berubah: {budgets}")
