@@ -129,7 +129,8 @@ async def test_history_with_unknown_filter_is_an_error_not_all_transactions(
     svc: AsyncMock, args: dict, code: str, known_name: str
 ) -> None:
     svc.find_account_by_name.return_value = None
-    svc.get_recent_transactions.return_value = [_tx()]
+    # Kata yang bukan kategori dicari di catatan dulu; di sini tidak ada catatan yang cocok.
+    svc.get_recent_transactions.side_effect = lambda *_a, **kw: [] if kw.get("keyword") else [_tx()]
     raw = await _run(svc, "finance_get_transactions", args)
     data = json.loads(raw)
     assert data["error_code"] == code

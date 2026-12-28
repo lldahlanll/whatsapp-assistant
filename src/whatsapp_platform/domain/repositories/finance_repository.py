@@ -111,6 +111,7 @@ class IFinanceRepository(ABC):
         transaction_type: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
+        keyword: str | None = None,
     ) -> list[FinanceTransaction]: ...
 
     @abstractmethod

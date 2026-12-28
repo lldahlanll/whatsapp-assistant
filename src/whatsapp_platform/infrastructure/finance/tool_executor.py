@@ -612,6 +612,8 @@ class FinanceToolExecutor:
 
         # Filter kategori → resolve ke category_id
         category_id = None
+        keyword = str(args.get("keyword") or "").strip() or None
+        unknown_category: CategoryNotFoundError | None = None
         category_name: str | None = args.get("category_name")
         if category_name:
             cats = await self._svc.get_categories(owner_jid)
@@ -621,9 +623,11 @@ class FinanceToolExecutor:
                     break
             if category_id is None:
                 known = ", ".join(c.name for c in cats)
-                raise CategoryNotFoundError(
+                unknown_category = CategoryNotFoundError(
                     f"Kategori '{category_name}' tidak ditemukan. Kategori yang tersedia: {known}."
                 )
+                # "riwayat kopi": LLM sering mengira "kopi" kategori, padahal kata di catatan transaksi.
+                keyword = keyword or category_name
 
         # date_from / date_to adalah tanggal lokal; date_to inklusif sampai akhir hari.
         day_from = parse_local_date(args.get("date_from"))
@@ -634,7 +638,9 @@ class FinanceToolExecutor:
 
         period = "custom"
         period_label: str | None = None
-        if not has_explicit_range:
+        if keyword and not has_explicit_range and req_month is None and not args.get("period"):
+            period = "all"  # Mencari kata tanpa menyebut waktu: jangan batasi ke bulan ini.
+        elif not has_explicit_range:
             today = now_local()
             year, month = today.year, today.month
             if req_month is not None:
@@ -662,13 +668,19 @@ class FinanceToolExecutor:
             date_from=date_from,
             date_to=date_to,
             category_id=category_id,
+            keyword=keyword,
         )
+        if unknown_category and not transactions:
+            raise unknown_category
         truncated = len(transactions) > limit
         transactions = transactions[:limit]
         return json.dumps({
             "status": "success",
             "period": period,
             "period_month": period_label,
+            "keyword": keyword,
+            "date_from": day_from.isoformat() if day_from else None,
+            "date_to": day_to.isoformat() if day_to else None,
             "truncated": truncated,
             "count": len(transactions),
             "transactions": [

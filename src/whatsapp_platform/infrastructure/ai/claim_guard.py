@@ -104,6 +104,7 @@ _SAVE_DONE = re.compile(
     r"(?i)\bcatatan\s+(?:sudah\s+|telah\s+|berhasil\s+)?(?:tersimpan|disimpan)\b"
     r"|\b(?:sudah|telah|udah|berhasil)\s+(?:berhasil\s+|saya\s+|aku\s+)?(?:di|ter|ku)?(?:catat|simpan)\b"
     r"|\b(?:transaksi|pengeluaran|pemasukan)\s+(?:dicatat|tercatat|tersimpan)\b"
+    r"|^\W*(?:oke|ok|siap|sip|baik)\W+(?:dicatat|kucatat|tercatat)\b"
 )
 
 UNBACKED_SAVE_REPLY = (
@@ -120,6 +121,34 @@ def is_save_claim(reply: str | None) -> bool:
     return any(
         (claim := _SAVE_DONE.search(sentence))
         and not _NOT_DONE.search(sentence, 0, claim.end())  # "..., bukan cash" sesudahnya bukan penyangkalan
+        and not sentence.endswith("?")
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", (reply or "").replace("*", ""))
+    )
+
+
+# ── Perubahan ─────────────────────────────────────────────────────────────────
+# LLM kadang meniru template "*Pengeluaran Diperbarui*" dari riwayat chat tanpa memanggil tool.
+
+_UPDATE_VERB = r"(?:di|ku)?(?:perbarui|ubah|koreksi)"
+_UPDATE_DONE = re.compile(
+    rf"(?i)\b{_FINANCE_NOUN}\b[^.\n]{{0,60}}?\b(?:(?:sudah|telah|udah|berhasil)\s+{_UPDATE_VERB}|diperbarui)\b"
+    rf"|\b(?:sudah|telah|udah|berhasil)\s+(?:saya|aku)\s+{_UPDATE_VERB}\b"
+)
+
+UNBACKED_UPDATE_REPLY = (
+    "Maaf, transaksinya belum berubah. "
+    "Coba sebutkan transaksi dan nominal barunya, contoh: _'ubah transaksi roti jadi 16rb'_."
+)
+
+
+def is_update_claim(reply: str | None) -> bool:
+    """True bila balasan menyatakan transaksi/budget sudah diubah.
+
+    Pemanggil wajib memastikan tidak ada tool pengubah yang sukses di giliran ini.
+    """
+    return any(
+        (claim := _UPDATE_DONE.search(sentence))
+        and not _NOT_DONE.search(sentence, 0, claim.end())
         and not sentence.endswith("?")
         for sentence in re.split(r"(?<=[.!?])\s+|\n", (reply or "").replace("*", ""))
     )

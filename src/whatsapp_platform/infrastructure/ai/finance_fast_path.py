@@ -192,10 +192,11 @@ def _fast_get_transactions(data: dict) -> str | None:
         return None
 
     transactions = data.get("transactions", [])
+    scope = _history_scope(data)
     if not transactions:
-        return "Belum ada transaksi yang tercatat."
+        return f"Tidak ada transaksi untuk {scope}." if scope else "Belum ada transaksi yang tercatat."
 
-    header = "📜 *RIWAYAT TRANSAKSI*"
+    header = f"📜 *RIWAYAT TRANSAKSI* ({scope})" if scope else "📜 *RIWAYAT TRANSAKSI*"
     items = []
     for tx in transactions:
         tx_type = str(tx.get("type", "")).lower()
@@ -219,7 +220,17 @@ def _fast_get_transactions(data: dict) -> str | None:
 
         items.append(f"• {date_str} | {amt_str} | {detail}")
 
+    spent = sum(abs(float(t.get("amount", 0))) for t in transactions if t.get("type") == "expense")
+    if scope and spent and not data.get("truncated"):
+        items.append(f"\n*Total pengeluaran: {_fmt_rp(spent)}*")
     return f"{header}\n\n" + "\n".join(items)
+
+
+def _history_scope(data: dict) -> str:
+    """Saringan yang dipakai: "kopi", "27 Des", atau "21 Des - 27 Des"."""
+    start, end = format_tx_date(data.get("date_from")), format_tx_date(data.get("date_to"))
+    dates = start if start == end else " - ".join(d for d in (start, end) if d)
+    return ", ".join(part for part in (data.get("keyword"), dates) if part)
 
 
 @_handler("finance_get_balance")

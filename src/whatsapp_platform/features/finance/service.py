@@ -929,6 +929,7 @@ class FinanceService:
         date_from=None,
         date_to=None,
         category_id: str | None = None,
+        keyword: str | None = None,
     ) -> list[FinanceTransaction]:
         return await self._repo.get_transactions(
             owner_jid,
@@ -938,6 +939,7 @@ class FinanceService:
             date_from=date_from,
             date_to=date_to,
             category_id=category_id,
+            keyword=keyword,
         )
 
     async def search_transactions(

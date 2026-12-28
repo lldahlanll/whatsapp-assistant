@@ -6,7 +6,7 @@ import re
 from typing import TYPE_CHECKING
 
 from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
-from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN
+from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN, is_spending_question
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
 
@@ -202,6 +202,8 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
             names = ["finance_delete_budget", "finance_list_budgets"]
         else:
             names = list(_EDIT_TOOL_NAMES)
+    elif is_spending_question(lower) and not count_amounts(lower):
+        names = ["finance_get_transactions", "finance_get_expense_summary", "finance_get_monthly_report"]
     elif is_history_query:
         names = ["finance_get_transactions"]
     elif is_account_query:

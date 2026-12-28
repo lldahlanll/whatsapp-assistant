@@ -17,8 +17,10 @@ from whatsapp_platform.domain.value_objects.message_content import TextContent
 from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_DELETE_REPLY,
     UNBACKED_SAVE_REPLY,
+    UNBACKED_UPDATE_REPLY,
     is_delete_claim,
     is_save_claim,
+    is_update_claim,
 )
 from whatsapp_platform.infrastructure.ai.intent_classifier import IntentDecision, needs_llm_classification
 from whatsapp_platform.infrastructure.ai.interfaces import AIResponse
@@ -176,6 +178,7 @@ async def test_saved_statement_backed_by_a_tool_is_kept() -> None:
         "Oke, sudah aku catat ya.",
         "Pengeluaran parkir sudah dicatat.",
         "Siap, transaksi tercatat.",
+        "Oke, dicatat. Terima kasih infonya.",
     ],
 )
 def test_save_claims_are_detected(reply: str) -> None:
@@ -186,6 +189,8 @@ def test_save_claims_are_detected(reply: str) -> None:
     "reply",
     [
         "Oke, nggak aku catat.",
+        "Oke, belum dicatat ya.",
+        "Siap, saya catat. Pakai rekening mana?",
         "Belum ada transaksi yang tercatat.",
         "Mau aku catat sebagai pengeluaran?",
         "Catat pengeluaranmu tiap hari biar kebiasaan.",
@@ -223,3 +228,71 @@ def test_edit_tool_picked_by_classifier_comes_with_the_search_tool(picked: str) 
 @pytest.mark.parametrize("text", ["parkir lima ribu pake kas", "tadi abis dua puluh ribu", "dikasih om sejuta"])
 def test_amount_in_words_goes_to_the_classifier(text: str) -> None:
     assert needs_llm_classification(text, "chat")
+
+
+# ── Klaim "diperbarui" tanpa bukti ────────────────────────────────────────────
+
+RECORDED = "*Pengeluaran Dicatat*\n\n• Jumlah: Rp 15.000\n• Rekening: GoPay"
+FAKE_UPDATE = "*Pengeluaran Diperbarui*\n\n• Jumlah: Rp 16.000\n• Rekening: GoPay"
+
+
+@pytest.mark.parametrize("succeeded", [(), ("finance_get_transaction_detail",)])
+async def test_fabricated_update_is_replaced(succeeded: tuple[str, ...]) -> None:
+    trigger = _msg("eh salah, harusnya 16rb")
+    history = _history(trigger, "beli roti 15rb pake gopay", RECORDED)
+    uc, _ = _use_case(history, FAKE_UPDATE, succeeded)
+    assert (await uc.execute(str(USER), trigger)).text == UNBACKED_UPDATE_REPLY
+
+
+async def test_real_update_reply_is_kept() -> None:
+    trigger = _msg("eh salah, harusnya 16rb")
+    history = _history(trigger, "beli roti 15rb pake gopay", RECORDED)
+    uc, _ = _use_case(history, FAKE_UPDATE, ("finance_update_transaction",))
+    assert (await uc.execute(str(USER), trigger)).text == FAKE_UPDATE
+
+
+@pytest.mark.parametrize(
+    "reply", [FAKE_UPDATE, "Transaksi roti sudah diubah jadi Rp 16.000.", "Oke, sudah aku koreksi ya."]
+)
+def test_update_claims_are_detected(reply: str) -> None:
+    assert is_update_claim(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Transaksi belum diubah.",
+        "Transaksi mana yang mau diubah?",
+        "Pengeluaran bisa diubah lewat perintah ubah transaksi.",
+        "Jadwal kereta sudah diperbarui oleh KAI.",
+    ],
+)
+def test_other_replies_are_not_update_claims(reply: str) -> None:
+    assert not is_update_claim(reply)
+
+
+@pytest.mark.parametrize(
+    "text", ["eh salah, harusnya 16rb", "harusnya 16rb", "bukan 15rb tapi 16rb", "maksudku pake bca", "ralat, 16rb ya"]
+)
+async def test_correction_right_after_recording_gets_edit_tools(text: str) -> None:
+    """Classifier (yang tidak melihat percakapan) kadang menganggapnya obrolan, jadi jangan bergantung padanya."""
+    trigger = _msg(text)
+    uc, ai = _use_case(_history(trigger, "beli roti 15rb pake gopay", RECORDED))
+    await uc.execute(str(USER), trigger)
+    names = {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+    assert {"finance_get_transaction_detail", "finance_update_transaction"} <= names
+
+
+@pytest.mark.parametrize("text", ["maksudnya gimana tuh?", "salah satu temenku ulang tahun besok lho"])
+async def test_chat_after_recording_stays_chat(text: str) -> None:
+    trigger = _msg(text)
+    uc, ai = _use_case(_history(trigger, "beli roti 15rb pake gopay", RECORDED))
+    await uc.execute(str(USER), trigger)
+    ai.generate_reply_with_tools.assert_not_called()
+
+
+async def test_correction_without_finance_context_stays_chat() -> None:
+    trigger = _msg("harusnya jam 16 ya")
+    uc, ai = _use_case(_history(trigger, "kereta jam berapa", "Keretanya jam 15."))
+    await uc.execute(str(USER), trigger)
+    ai.generate_reply_with_tools.assert_not_called()
