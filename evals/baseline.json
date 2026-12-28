@@ -16,6 +16,7 @@
  {"id": "keluar/typo", "status": "pass"},
  {"id": "keluar/dua-sekaligus", "status": "pass"},
  {"id": "keluar/dua-rekening", "status": "pass"},
+ {"id": "keluar/dua-nominal-kata", "status": "pass"},
  {"id": "keluar/lalu-saldo", "status": "pass"},
  {"id": "keluar/lalu-riwayat", "status": "fail"},
  {"id": "keluar/rekening-ditanya", "status": "pass"},

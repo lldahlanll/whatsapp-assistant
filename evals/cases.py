@@ -54,6 +54,10 @@ CASES: tuple[Case, ...] = (
         "keluar/dua-rekening", ("catat makan 30rb dari gopay dan parkir 5rb dari kas",), EXP,
         new=_exp(30_000, "GoPay") + _exp(5_000, "Kas"),
     ),
+    Case(
+        "keluar/dua-nominal-kata", ("catat makan tiga puluh ribu dari gopay dan parkir lima ribu dari kas",), EXP,
+        new=_exp(30_000, "GoPay") + _exp(5_000, "Kas"),
+    ),
     Case("keluar/lalu-saldo", ("beli kopi 20rb pake gopay terus sisa saldo gopay berapa?",), EXP,
          new=_exp(20_000, "GoPay"), reply=r"462[.,]000"),
     Case("keluar/lalu-riwayat", ("beli kopi 20rb pake gopay terus tampilkan riwayat",), EXP,

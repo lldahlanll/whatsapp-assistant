@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
 from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
@@ -35,7 +36,8 @@ _EDIT_TOOL_NAMES: tuple[str, ...] = (
 # "ganti oli motor 150rb" / "bayar edit video 200rb": ada nominal tetapi tidak ada kata koreksi yang
 # tegas, jadi bisa saja pengeluaran baru. Nominal tanpa satuan dibatasi agar tanggal/ID tidak ikut.
 _AMOUNT = re.compile(
-    r"\brp\.?\s*\d|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|(?<![\w.-])(?:\d{1,3}(?:\.\d{3})+|\d{4,})(?![\w-])",
+    r"\brp\.?\s*\d|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|(?<![\w.-])(?:\d{1,3}(?:\.\d{3})+|\d{4,})(?![\w-])"
+    rf"|{AMOUNT_WORDS}",
     re.IGNORECASE,
 )
 _CLEAR_EDIT = re.compile(

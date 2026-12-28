@@ -6,6 +6,7 @@ adalah karangan LLM dan data tidak tersimpan. Balasan itu diganti peringatan juj
 
 import re
 
+from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
 from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, FINANCE_KEYWORDS
 
 _SUCCESS_CLAIM = re.compile(
@@ -32,7 +33,7 @@ def is_unbacked_finance_claim(user_text: str | None, reply: str | None) -> bool:
 
 # Klaim mutasi finance yang spesifik (dipakai saat jalur tool bukan finance, mis. pesan campuran
 # "ingetin bayar air besok, catat juga makan 50rb" yang dirutekan ke tool pengingat saja).
-_AMOUNT = re.compile(r"(?i)(\brp\.?\s?\d|\b\d+([.,]\d+)?\s?(rb|ribu|k|jt|juta)\b|\b\d{4,}\b)")
+_AMOUNT = re.compile(rf"(?i)(\brp\.?\s?\d|\b\d+([.,]\d+)?\s?(rb|ribu|k|jt|juta)\b|\b\d{{4,}}\b|{AMOUNT_WORDS})")
 _FINANCE_NOUN = r"(pengeluaran|pemasukan|transaksi|transfer|saldo|budget|anggaran|rekening|dompet)"
 _FINANCE_VERB = r"(dicatat|tercatat|ditambahkan|tersimpan|disimpan|diatur|dihapus|diperbarui|ditransfer|berhasil)"
 _FINANCE_ACTION_CLAIM = re.compile(
@@ -69,7 +70,9 @@ _DELETE_NOUN = re.compile(rf"(?i)\b(?:{_FINANCE_NOUN}|kategori|txn)|\brp\b")
 _DELETE_DONE = re.compile(
     r"(?i)\b(?:telah|sudah|udah|berhasil)\s+(?:(?:berhasil|saya|aku)\s+)?(?:di|ku)?hapus\b|\bdihapus\W*$"
 )
-_NOT_DONE = re.compile(r"(?i)\b(?:belum|tidak|nggak|enggak|gak|ga|bukan|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b")
+_NOT_DONE = re.compile(
+    r"(?i)\b(?:belum|tidak|nggak|enggak|gak|ga|bukan|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b"
+)
 
 UNBACKED_DELETE_REPLY = (
     "Maaf, belum ada data yang dihapus barusan. "
