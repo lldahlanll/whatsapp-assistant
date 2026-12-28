@@ -20,11 +20,12 @@ class Tx:
     days: int = 0
     cat: str | None = None
     desc: str | None = None
+    on: date | None = None  # tanggal pasti, untuk struk di evals/photos
 
     def matches(self, row: Row, today: date) -> bool:
         return (
             (self.kind, self.amount, self.account, self.to) == (row.kind, row.amount, row.account, row.to)
-            and row.day == today - timedelta(days=self.days)
+            and row.day == (self.on or today - timedelta(days=self.days))
             and (self.cat is None or self.cat == row.cat)
             and (self.desc is None or self.desc.lower() in (row.desc or "").lower())
         )
@@ -81,6 +82,7 @@ class Case:
     not_reply: str | None = None
     one_account: bool = False
     group_chat: bool = False
+    photo: str | None = None  # nama file di evals/photos; say[0] menjadi caption-nya
 
     @property
     def group(self) -> str:

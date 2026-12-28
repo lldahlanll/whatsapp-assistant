@@ -83,6 +83,7 @@ async def run(cases: list[Case], env_file: Path, base_url: str, jobs: int, pause
         raise SystemExit(f"NINEROUTER_API_KEYS tidak ada di {env_file}")
     settings = Settings(_env_file=None, ai_memory_enabled=True, scheduler_enabled=True)  # type: ignore[call-arg]
     chat, tools = env.get("NINEROUTER_MODEL_CHAT", "chat-pool"), env.get("NINEROUTER_MODEL_TOOLS", "tools-pool")
+    vision = env.get("NINEROUTER_MODEL_VISION", "vision-pool")
     keys = [k.strip() for k in env["NINEROUTER_API_KEYS"].split(",") if k.strip()]
 
     url = await create_database()
@@ -101,7 +102,7 @@ async def run(cases: list[Case], env_file: Path, base_url: str, jobs: int, pause
                         providers={"ninerouter": (NineRouterProvider(client, base_url), KeyPool(keys))},
                         strategy=FixedPriorityStrategy(["ninerouter"]),
                         default_models={"ninerouter": chat},
-                        intent_models={"ninerouter": {"finance": tools, "memory": tools}},
+                        intent_models={"ninerouter": {"finance": tools, "memory": tools, "image": vision}},
                     )
                     result = await _run_case(case, number * 10 + attempt, sessions, ai, settings)
                     if result["status"] != "error":

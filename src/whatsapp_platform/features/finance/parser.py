@@ -30,6 +30,39 @@ _PLAIN_AMOUNT_RE = re.compile(r"(?<!\d)\d[\d.,]+")
 _CURRENCY_PREFIX_RE = re.compile(r"\brp\.?\s*$", re.IGNORECASE)
 
 
+_UNITS = {
+    "satu": 1, "dua": 2, "tiga": 3, "empat": 4, "lima": 5, "enam": 6, "tujuh": 7, "delapan": 8, "sembilan": 9,
+    "sepuluh": 10, "sebelas": 11, "seratus": 100,
+}
+_NUMBER_WORD = rf"(?:{'|'.join(_UNITS)}|seribu|sejuta|belas|puluh|ratus|ribu|juta)"
+_NUMBER_WORDS_RE = re.compile(rf"\b{_NUMBER_WORD}(?:\s+{_NUMBER_WORD})*\b", re.IGNORECASE)
+
+
+def number_words_to_digits(text: str) -> str:
+    """"tujuh puluh lima ribu" → "75000". Kata di bawah seratus dibiarkan ("beli dua kopi")."""
+
+    def convert(match: re.Match[str]) -> str:
+        total = group = unit = 0
+        for word in match.group(0).lower().split():
+            if word in ("ribu", "juta", "seribu", "sejuta"):
+                count = 1 if word.startswith("se") else group + unit
+                total += count * (1_000 if word.endswith("ribu") else 1_000_000)
+                group = unit = 0
+            elif word == "ratus":
+                group, unit = group + unit * 100, 0
+            elif word == "puluh":
+                group, unit = group + unit * 10, 0
+            elif word == "belas":
+                group, unit = group + unit + 10, 0
+            else:
+                group, unit = group + unit, _UNITS[word]
+        total += group + unit
+        return str(total) if total >= 100 else match.group(0)
+
+    # "75 ribu" sudah dikenali sebagai angka dengan satuan.
+    return re.sub(rf"(?<!\d)(?<!\d\s){_NUMBER_WORDS_RE.pattern}", convert, text, flags=re.IGNORECASE)
+
+
 def _to_decimal(num_str: str) -> Decimal | None:
     """Konversi angka dengan pemisah ribuan/desimal gaya Indonesia atau Inggris.
 

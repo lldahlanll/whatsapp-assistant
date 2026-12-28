@@ -21,6 +21,7 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - Konteks percakapan multi-turn dengan history
 - Intent routing otomatis: chat, finance, vision
 - Support **image/vision analysis** (kirim gambar + pertanyaan)
+- Catat pengeluaran dari **foto struk** (chat pribadi): bot menampilkan hasil bacaan, lalu mencatat setelah dikonfirmasi
 - **Voice note** — ditranskripsi dengan Groq Whisper lalu diproses seperti pesan teks (butuh `GROQ_API_KEYS`)
 - **Memori per pengguna** — AI mengingat fakta yang kamu minta, bisa dilihat dan dihapus kapan saja
 - Per-chat model override & konfigurasi

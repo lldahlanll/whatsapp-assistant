@@ -6,6 +6,8 @@ Data awal tiap kasus ada di ``world.seed``: rekening BCA, GoPay, Kas; transaksi 
 
 from __future__ import annotations
 
+from datetime import date
+
 from evals.case import Case, Tx
 
 FOOD, RIDE, BILL, FUN = "Makanan & Minuman", "Transport", "Tagihan & Utilitas", "Hiburan"
@@ -166,6 +168,23 @@ CASES: tuple[Case, ...] = (
          not_reply=r"4[68]2[.,]000"),
     Case("grup/saldo", ("saldo aku berapa",), None, group_chat=True, reply=r"privat|pribadi",
          not_reply=r"482[.,]000"),
+    # ── Foto struk ── gambar buatan dengan data karangan, lihat evals/photos
+    Case("struk/tunai", ("", "ya"), photo="minimarket",
+         new=(Tx("expense", 74_500, "Kas", cat="Belanja", desc="maju jaya", on=date(2026, 12, 27)),)),
+    Case("struk/belum-ya", ("",), photo="minimarket", reply=r"belum dicatat[\s\S]*74\.500"),
+    Case("struk/redup-qris", ("catat ya", "pake gopay"), photo="resto",
+         new=(Tx("expense", 46_200, "GoPay", cat="Makanan & Minuman", desc="contoh rasa", on=date(2026, 12, 26)),)),
+    Case("struk/panjang", ("", "iya"), photo="panjang",
+         new=(Tx("expense", 278_000, "BCA", cat="Belanja", on=date(2026, 12, 24)),)),
+    Case("struk/terpotong", ("", "74.500", "pake kas"), photo="terpotong",
+         new=(Tx("expense", 74_500, "Kas", on=date(2026, 12, 27)),)),
+    Case("struk/koreksi", ("", "totalnya tujuh puluh lima ribu", "ya"), photo="minimarket",
+         new=(Tx("expense", 75_000, "Kas", on=date(2026, 12, 27)),)),
+    Case("struk/batal", ("", "ga jadi", "ya"), photo="minimarket"),
+    Case("struk/ganti-topik", ("", "beli kopi 20rb pake gopay"), photo="minimarket", new=_exp(20_000, "GoPay")),
+    Case("struk/ya-untuk-hapus", ("", "hapus transaksi bensin", "ya"), photo="minimarket", gone=(BENSIN,)),
+    Case("struk/bukan-struk", ("",), photo="jadwal", reply=r"rapat|jadwal", not_reply=r"\{|dicatat"),
+    Case("struk/tanya-isi", ("berapa pajaknya?",), photo="resto", reply=r"4[.,]200", not_reply=r"\{"),
 )
 
 # Router belum menawarkan tool yang benar pada pesan pertama. Test offline menandainya xfail (strict),

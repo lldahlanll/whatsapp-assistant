@@ -19,6 +19,13 @@ from whatsapp_platform.domain.value_objects.message_content import (
     MediaType,
     TextContent,
 )
+from whatsapp_platform.features.finance.receipt import (
+    GROUP_REPLY,
+    RECEIPT_PROMPT,
+    ReceiptRecorder,
+    asks_to_record,
+    wants_receipt,
+)
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
 from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_CLAIM_REPLY,
@@ -197,6 +204,7 @@ class AIReplyUseCase:
         self._settings = settings or Settings()
         self._memory_store = memory_store if self._settings.ai_memory_enabled else None
         self._intent_classifier = intent_classifier
+        self._receipts = ReceiptRecorder(tool_executor) if tool_executor else None
 
     async def execute(
         self,
@@ -219,6 +227,23 @@ class AIReplyUseCase:
 
         # 1. Intent classification BEFORE history fetch (with fallback guard)
         tools_available = bool(self._tool_executor and self._tool_executor.is_enabled)
+        sender_label = trigger_message.push_name or trigger_message.sender_jid.user
+
+        # Foto struk: di grup diarahkan ke chat pribadi, dan balasan atas draf diproses tanpa LLM.
+        receipts = self._receipts if tools_available else None
+        reads_receipt = False
+        if receipts is not None:
+            answer: str | None = None
+            if image is None:
+                answer = await receipts.answer(trigger_message, trigger_text, history_since)
+            elif not trigger_message.chat_jid.is_group:
+                receipts.forget(trigger_message)
+                reads_receipt = wants_receipt(trigger_text)
+            elif asks_to_record(trigger_text):
+                answer = GROUP_REPLY
+            if answer is not None:
+                return await self._reply_without_llm(chat_jid_str, sender_label, trigger_text, image, answer)
+
         intent: IntentType
         if image is not None:
             # Gambar selalu ke intent "image" → 9router memakai model vision
@@ -346,8 +371,9 @@ class AIReplyUseCase:
             messages.append(_message_to_provider_role(msg))
 
         # Add the trigger message as the final "user" turn
-        sender_label = trigger_message.push_name or trigger_message.sender_jid.user
-        if image is not None:
+        if reads_receipt:
+            display_trigger_text = RECEIPT_PROMPT
+        elif image is not None:
             display_trigger_text = trigger_text or AI_IMAGE_DEFAULT_PROMPT
         else:
             display_trigger_text = trigger_text or "[media message]"
@@ -393,6 +419,11 @@ class AIReplyUseCase:
                 logger.warning("Blocked unbacked finance success claim", chat=chat_jid_str, intent=policy.intent)
                 response.text = UNBACKED_CLAIM_REPLY
 
+        if reads_receipt and receipts is not None:
+            draft_reply = await receipts.read(trigger_message, trigger_text, response.text)
+            if draft_reply is not None:
+                return await self._reply_without_llm(chat_jid_str, sender_label, trigger_text, image, draft_reply)
+
         response.text = self._guard_unbacked_claims(
             trigger_text, response.text, recorder.succeeded if recorder else set(), chat_jid_str, policy.intent
         )
@@ -411,6 +442,16 @@ class AIReplyUseCase:
 
         return response
 
+
+    async def _reply_without_llm(
+        self, chat_jid_str: str, sender_label: str, text: str, image: ImagePart | None, reply: str
+    ) -> AIResponse:
+        """Balasan yang disusun kode; tetap masuk konteks agar percakapan berikutnya nyambung."""
+        said = f"[gambar] {text}".strip() if image is not None else text
+        reply = strip_emojis(reply)
+        await self._ai_service.append_to_context(chat_jid_str, "user", f"[{sender_label}]: {said}")
+        await self._ai_service.append_to_context(chat_jid_str, "assistant", reply)
+        return AIResponse(text=reply, provider_used="receipt", key_index_used=0, token_usage=None, latency_ms=0.0)
 
     @staticmethod
     def _guard_unbacked_claims(
