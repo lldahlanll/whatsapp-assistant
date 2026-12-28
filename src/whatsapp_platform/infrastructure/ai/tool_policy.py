@@ -6,7 +6,13 @@ import re
 from typing import TYPE_CHECKING
 
 from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
-from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN, is_cash_withdrawal, is_spending_question
+from whatsapp_platform.infrastructure.ai.constants import (
+    BUDGET_TERMS,
+    TRANSFER_VERB_PATTERN,
+    is_cash_withdrawal,
+    is_spending_question,
+    is_transaction_edit,
+)
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
 
@@ -52,7 +58,38 @@ def count_amounts(text: str | None) -> int:
     return len(_AMOUNT.findall(text or ""))
 
 
-def _is_confirmation(lower: str) -> bool:
+# "beli kopi 20rb terus tampilkan riwayat": kata kerja catat mendahului kata riwayat.
+_RECORD_THEN_HISTORY = re.compile(
+    r"\b(?:beli|bayar|catat|catet|belanja|jajan|transfer|tf|top\s?up|isi)\b.*"
+    r"\b(?:riwayat|histori|history|transaksi|tampilkan|listkan)\b",
+    re.IGNORECASE,
+)
+_READ_FIRST = re.compile(r"^\W*(?:cek|lihat|liat|tampilkan|listkan|riwayat|histori|history|daftar|cari)\b", re.IGNORECASE)
+_PAID_SERVICE = re.compile(r"\b(?:bayar|beli|biaya|jasa|ongkos|servis|service)\b", re.IGNORECASE)
+_ACCOUNT_WORD = re.compile(r"\b(?:rekening|akun|dompet|kas)(?:ku|nya)?\b", re.IGNORECASE)
+_TRANSACTION_WORD = re.compile(r"\b(?:transaksi|catatan|pencatatan)(?:ku|nya)?\b", re.IGNORECASE)
+# "ingetin X, catat juga Y 50rb": dua permintaan. "ingetin catat pengeluaran 50rb" hanya pengingat.
+_RECORD_REQUEST = re.compile(
+    r"(?:^\W*|[,.;]\s*|\b(?:dan|terus|trus|lalu|sekalian|juga)\s+)"
+    r"(?:tolong\s+|sekalian\s+|juga\s+)?(?:catat|catet)\b",
+    re.IGNORECASE,
+)
+
+
+def _records_then_shows_history(lower: str) -> bool:
+    return bool(count_amounts(lower) and _RECORD_THEN_HISTORY.search(lower) and not _READ_FIRST.search(lower))
+
+
+def wants_recording(text: str) -> bool:
+    """True bila pesan pengingat juga meminta mencatat transaksi dengan nominal."""
+    return bool(_RECORD_REQUEST.search(text)) and count_amounts(text) > 0
+
+
+def recording_tools() -> list[ToolDefinition]:
+    return [_FINANCE_TOOL_MAP[n] for n in _MUTATION_TOOL_NAMES if n in _FINANCE_TOOL_MAP]
+
+
+def is_confirmation_reply(lower: str) -> bool:
     """Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi.
 
     "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi, dan "hapus aja" menjawab
@@ -105,11 +142,11 @@ def select_followup_tool_names(text: str, earlier_requests: list[str]) -> list[s
     digabung dengan tool catat dan ubah, karena "kopi 20rb" bisa juga pengeluaran baru.
     """
     own = match_finance_tools(text.lower()) or []
-    if own and not _is_confirmation(text.lower()):
+    if own and not is_confirmation_reply(text.lower()):
         return None
     earlier = next(
         (tools for t in earlier_requests
-         if not _is_confirmation(t.lower()) and (tools := match_finance_tools(t.lower()))),
+         if not is_confirmation_reply(t.lower()) and (tools := match_finance_tools(t.lower()))),
         [],
     )
     # "ya" hanya menjalankan yang diminta sebelumnya; pilihan seperti "kopi 20rb" bisa juga pengeluaran baru.
@@ -126,9 +163,8 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     """Sub-tool finance yang cocok dengan kata kunci pesan; None jika tidak ada yang cocok."""
     is_budget = any(kw in lower for kw in BUDGET_TERMS)
     is_reset = any(kw in lower for kw in (
-        "reset", "hapus semua", "bersihkan semua", "mulai dari nol",
-        "hapus data keuangan", "hapus semua data", "reset keuangan", "reset finance",
-    ))
+        "hapus semua", "bersihkan semua", "mulai dari nol", "hapus data keuangan",
+    )) or ("reset" in lower and not _PAID_SERVICE.search(lower))  # "bayar reset hp" bukan reset data
     is_history_query = any(kw in lower for kw in (
         "riwayat", "histori", "history", "transaksi", "terakhir",
         "list transaksi", "listkan", "tampilkan", "lihat transaksi",
@@ -157,7 +193,7 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     is_balance_query = any(kw in lower for kw in (
         "saldo", "berapa uang", "berapa duit", "berapa sisa", "cek saldo",
     ))
-    is_confirmation = _is_confirmation(lower)
+    is_confirmation = is_confirmation_reply(lower)
     is_kategori_query = any(kw in lower for kw in ("kategori", "kategori apa"))
     is_category_manage = "kategori" in lower and any(kw in lower for kw in (
         "tambah", "buat", "bikin", "baru", "hapus", "buang",
@@ -194,12 +230,16 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
             "finance_get_categories",
             "finance_create_category",
         ]
+    elif is_transaction_edit(lower):
+        names = list(_EDIT_TOOL_NAMES)
     elif is_modify_or_delete and _may_be_new_transaction(lower):
         # LLM yang memutuskan: catat baru atau ubah transaksi lama.
         names = [*_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES]
     elif is_modify_or_delete:
         # Tentukan lebih spesifik: hapus rekening vs hapus transaksi vs hapus budget
-        if any(kw in lower for kw in ("rekening", "akun", "dompet", "kas")):
+        if _TRANSACTION_WORD.search(lower):  # "hapus transaksi parkir dari kas"
+            names = list(_EDIT_TOOL_NAMES)
+        elif _ACCOUNT_WORD.search(lower):
             names = ["finance_delete_account", "finance_get_accounts"]
         elif any(kw in lower for kw in BUDGET_TERMS):
             names = ["finance_delete_budget", "finance_list_budgets"]
@@ -209,6 +249,8 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
         names = ["finance_transfer", "finance_get_accounts"]
     elif is_spending_question(lower) and not count_amounts(lower):
         names = ["finance_get_transactions", "finance_get_expense_summary", "finance_get_monthly_report"]
+    elif is_history_query and _records_then_shows_history(lower):
+        names = [*_MUTATION_TOOL_NAMES, "finance_get_transactions"]
     elif is_history_query:
         names = ["finance_get_transactions"]
     elif is_account_query:

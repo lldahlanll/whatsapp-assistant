@@ -212,6 +212,15 @@ async def test_yes_after_llm_asked_by_itself_can_still_find_the_transaction() ->
     assert {"finance_get_transaction_detail", "finance_delete_transaction", "finance_delete_account"} <= names
 
 
+async def test_three_word_confirmation_is_understood() -> None:
+    trigger = _msg("iya hapus aja")
+    ask = "Konfirmasi Hapus Transaksi: makan siang Rp 35.000. Balas ya untuk menghapus."
+    uc, ai = _use_case(_history(trigger, "hapus catatan makan siang kemarin", ask))
+    await uc.execute(str(USER), trigger)
+    names = {t.name for t in ai.generate_reply_with_tools.call_args.kwargs["tools"]}
+    assert {"finance_get_transaction_detail", "finance_delete_transaction"} <= names
+
+
 async def test_yes_to_an_offer_to_record_gets_the_record_tool() -> None:
     trigger = _msg("ya")
     uc, ai = _use_case(_history(trigger, "bayar laundry 40rb", "Mau aku catat transaksi ini dari Kas?"))

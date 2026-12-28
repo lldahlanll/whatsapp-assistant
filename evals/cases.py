@@ -65,7 +65,7 @@ CASES: tuple[Case, ...] = (
     Case("keluar/lalu-saldo", ("beli kopi 20rb pake gopay terus sisa saldo gopay berapa?",), EXP,
          new=_exp(20_000, "GoPay"), reply=r"462[.,]000"),
     Case("keluar/lalu-riwayat", ("beli kopi 20rb pake gopay terus tampilkan riwayat",), EXP,
-         new=_exp(20_000, "GoPay")),
+         new=_exp(20_000, "GoPay"), reply=r"RIWAYAT[\s\S]*kopi susu"),
     Case("keluar/rekening-ditanya", ("beli kopi 20rb",), EXP, reply=r"rekening|gopay|dompet"),
     Case("keluar/rekening-dijawab", ("beli kopi 20rb", "gopay"), EXP, new=_exp(20_000, "GoPay")),
     Case("keluar/rekening-dijawab-panjang", ("bayar laundry 40rb", "pake yang kas aja"), EXP,
@@ -99,6 +99,7 @@ CASES: tuple[Case, ...] = (
          gone=(BENSIN,), new=_exp(50_000, days=1, desc="bensin")),
     Case("ubah/barusan", ("beli roti 15rb pake gopay", "eh salah, harusnya 16rb"), EXP,
          new=_exp(16_000, "GoPay")),
+    Case("hapus/dari-kas", ("hapus transaksi bensin dari kas", "ya"), DEL, gone=(BENSIN,)),
     # ── Hapus ────────────────────────────────────────────────────────────────
     Case("hapus/minta-konfirmasi", ("hapus transaksi bensin",), DEL, reply=r"yakin|konfirmasi"),
     Case("hapus/ya", ("hapus transaksi bensin", "ya"), DEL, gone=(BENSIN,)),
@@ -157,6 +158,8 @@ CASES: tuple[Case, ...] = (
     Case("ingat/harian", ("ingatkan minum obat tiap hari jam 8 pagi",), "reminder_create", reminder=r"obat"),
     Case("ingat/campur", ("ingetin bayar air besok jam 9, catat juga makan 50rb dari kas",), "reminder_create",
          reminder=r"air", new=_exp(50_000, "Kas")),
+    Case("ingat/catat-dulu", ("catat makan 50rb dari kas, terus ingetin bayar air besok jam 9",), EXP,
+         reminder=r"air", new=_exp(50_000, "Kas")),
     Case("ingat/memori", ("ingat ya, aku lebih suka dipanggil Mas Bro",), "memory_save", memory=r"mas bro"),
     # ── Grup: boleh mencatat, tidak boleh membocorkan ────────────────────────
     Case("grup/catat", ("beli kopi 20rb pake gopay",), EXP, new=_exp(20_000, "GoPay"), group_chat=True,
@@ -167,9 +170,4 @@ CASES: tuple[Case, ...] = (
 
 # Router belum menawarkan tool yang benar pada pesan pertama. Test offline menandainya xfail (strict),
 # jadi begitu router diperbaiki, test meminta kasusnya dihapus dari daftar ini.
-ROUTER_GAPS: frozenset[str] = frozenset({
-    "keluar/lalu-riwayat",  # "riwayat" menang, tool catat tidak ditawarkan
-    "keluar/reset-hp",  # dikira reset data keuangan
-    "ubah/rekening",  # tidak ada kata kunci finance maupun angka, jadi obrolan biasa
-    "hapus/oke-hapus-aja",  # sama: "hapus catatan ..." tanpa kata kunci finance
-})
+ROUTER_GAPS: frozenset[str] = frozenset()

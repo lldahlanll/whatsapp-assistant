@@ -3,6 +3,8 @@
 import re
 from typing import Literal
 
+from whatsapp_platform.infrastructure.finance.wallet_names import WALLET_NAME
+
 SUPPORTED_MODELS: dict[str, list[str]] = {
     "gemini": [
         "gemini-3.6-flash",
@@ -275,6 +277,20 @@ _CASH_WITHDRAWAL = re.compile(
 _WITHDRAWAL_FEE = re.compile(r"\b(?:biaya|admin|fee)\b", re.IGNORECASE)
 
 
+# "bensin kemarin ternyata pake bca bukan kas": koreksi rekening, bukan obrolan.
+_ACCOUNT_CORRECTION = re.compile(
+    r"\b(?:ternyata|(?:se)?harusnya|mestinya)\b.{0,20}?\b(?:pake|pakai|pke|dari|lewat|via)\s+(?P<account>\S+(?:\s+\S+)?)",
+    re.IGNORECASE,
+)
+_DELETE_ENTRY = re.compile(r"\b(?:hapus(?:in|kan)?|batal(?:in|kan))\s+(?:catatan|pencatatan)\b", re.IGNORECASE)
+
+
+def is_transaction_edit(text: str) -> bool:
+    """True bila user mengoreksi rekening transaksi atau menghapus catatannya."""
+    correction = _ACCOUNT_CORRECTION.search(text)
+    return bool(_DELETE_ENTRY.search(text) or (correction and WALLET_NAME.search(correction["account"])))
+
+
 def is_cash_withdrawal(text: str) -> bool:
     return bool(_CASH_WITHDRAWAL.search(text)) and not _WITHDRAWAL_FEE.search(text)
 
@@ -307,7 +323,9 @@ def classify_intent(text: str) -> IntentType:
         return "chat"
 
     lower = text.lower()
-    has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower)) or is_spending_question(lower)
+    has_finance = (
+        bool(_FINANCE_KEYWORD_PATTERN.search(lower)) or is_spending_question(lower) or is_transaction_edit(lower)
+    )
 
     if not has_finance:
         if bool(_TRANSFER_SHORTCUT.search(lower)):

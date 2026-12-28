@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -47,8 +48,12 @@ logger = structlog.get_logger()
 RECORD_TOOL_NAMES = frozenset({"finance_add_expense", "finance_add_income", "finance_transfer"})
 MAX_ITERATIONS_PER_MESSAGE = 8
 MORE_TRANSACTIONS_HINT = (
-    "\nIf the user's message contains another transaction that is not recorded yet, call its tool now."
+    "\nIf the user's message contains another transaction or request that is not done yet, call its tool now."
 )
+OTHER_REQUEST_HINT = (
+    "\nThe user asked for both a reminder and a transaction. If one of them is not done yet, call its tool now."
+)
+_ASKS_HISTORY = re.compile(r"\b(?:riwayat|histori|history|tampilkan|listkan)\b", re.IGNORECASE)
 NOT_RECORDED_HINT = (
     "\nNothing has been recorded by this lookup. If the user asked to record a transaction, call its tool now; "
     "otherwise answer from this data."
@@ -406,7 +411,15 @@ class AIService:
         # "makan 30rb dan parkir 5rb": LLM sering memanggil tool satu per satu, jadi jangan berhenti di yang pertama.
         stated_amounts = count_amounts(user_text)
         amounts = max(1, stated_amounts)
-        may_record = stated_amounts > 0 and not RECORD_TOOL_NAMES.isdisjoint(t.name for t in tools or [])
+        offered = {t.name for t in tools or []}
+        may_record = stated_amounts > 0 and not RECORD_TOOL_NAMES.isdisjoint(offered)
+        # Permintaan kedua di pesan yang sama: riwayat ditampilkan sesudah mencatat, pengingat dibuat juga.
+        history_too = (
+            may_record and "finance_get_transactions" in offered and bool(_ASKS_HISTORY.search(user_text or ""))
+        )
+        reminder_too = may_record and "reminder_create" in offered
+        if history_too or reminder_too:
+            max_tool_iterations = max(max_tool_iterations, min(amounts + 3, MAX_ITERATIONS_PER_MESSAGE))
         if amounts > 1:
             max_tool_iterations = max(max_tool_iterations, min(amounts + 1, MAX_ITERATIONS_PER_MESSAGE))
         recorded: dict[str, str] = {}
@@ -415,7 +428,7 @@ class AIService:
 
         def with_confirmations(final: AIResponse) -> AIResponse:
             """Yang sudah tercatat dilaporkan apa adanya; teks LLM ikut hanya bila bertanya atau ada yang gagal."""
-            if recorded:
+            if recorded and not reminder_too:  # dengan pengingat, teks LLM memuat hasil keduanya
                 extra = [final.text] if final.text and (record_failed or "?" in final.text) else []
                 final.text = "\n\n".join([*recorded.values(), *extra])
             return final
@@ -470,6 +483,7 @@ class AIService:
                 )
             )
             all_recorded = True
+            replies: list[str | None] = []
             fast_path_reply: str | None = None
             for tc in response.tool_calls:
                 tool_output = await run_tool(tc)
@@ -480,21 +494,31 @@ class AIService:
                         recorded[json.dumps([tc.name, tc.arguments], sort_keys=True, default=str)] = fast_path_reply
                     else:
                         record_failed = True
+                replies.append(fast_path_reply)
                 all_recorded = all_recorded and tc.name in RECORD_TOOL_NAMES and fast_path_reply is not None
                 is_lookup = tc.name.startswith("finance_get_")
                 only_lookups = only_lookups and is_lookup
                 content = compact_tool_result(tc.name, tool_output, max_chars=max_tool_result_chars)
                 if is_lookup and may_record and not recorded:
                     content += NOT_RECORDED_HINT
-                if amounts > 1:
+                if amounts > 1 or history_too:
                     content += MORE_TRANSACTIONS_HINT
+                if reminder_too:
+                    content += OTHER_REQUEST_HINT
                 curr_messages.append(
                     ProviderMessage(role="tool", content=content, tool_call_id=tc.id, name=tc.name)
                 )
 
             # Konfirmasi dibuat lokal (tanpa panggilan LLM lagi), kecuali pesan masih memuat transaksi lain.
             local_reply: list[str] | None = None
-            if all_recorded and len(recorded) >= amounts:
+            if reminder_too:
+                pass  # LLM merangkum pengingat dan transaksinya sekaligus.
+            elif history_too and all_recorded:
+                pass  # Sudah dicatat; riwayat yang diminta belum ditampilkan.
+            elif history_too and len(recorded) >= amounts and all(replies):
+                lookups = [r for r in replies if r and r not in recorded.values()]
+                local_reply = [*recorded.values(), *lookups]
+            elif all_recorded and len(recorded) >= amounts:
                 local_reply = list(recorded.values())
             elif is_lookup and may_record and len(recorded) < amounts:
                 pass  # LLM baru mengecek saldo/riwayat; transaksi yang diminta user belum tercatat.

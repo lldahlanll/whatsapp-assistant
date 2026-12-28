@@ -26,6 +26,7 @@ from whatsapp_platform.features.finance.service import (
     InvalidAmountError,
     TransactionNotFoundError,
 )
+from whatsapp_platform.infrastructure.finance.wallet_names import WALLET_NAME
 from whatsapp_platform.shared.utils.timezone import (
     day_bounds_utc,
     month_bounds_utc,
@@ -128,18 +129,9 @@ GROUP_BLOCKED_TOOLS: set[str] = {
 }
 
 
-# Nama yang jelas dompet/bank: kemungkinan rekening user yang belum didaftarkan, bukan orang.
-_WALLET_NAME = re.compile(
-    r"\b(?:bank|rekening|tabungan|dompet|kas|cash|tunai|e-?wallet|deposito|bca|bri|bni|bsi|btn|mandiri|cimb|niaga"
-    r"|permata|danamon|ocbc|maybank|mega|jago|jenius|seabank|blu|neo|allo|superbank|gopay|ovo|dana|shopee\s?pay"
-    r"|link\s?aja|flip|paypal)\b",
-    re.IGNORECASE,
-)
-
-
 def _person_hint(name: str, direction: str, tool: str, own_account: Any) -> str:
     """Transfer ke/dari orang bukan pindah antar rekening: arahkan LLM ke tool pengeluaran/pemasukan."""
-    if own_account is None or _WALLET_NAME.search(name):
+    if own_account is None or WALLET_NAME.search(name):
         return ""
     return (
         f" '{name}' bukan rekening milik pengguna. Jika itu orang atau toko, uangnya {direction}: langsung panggil "
