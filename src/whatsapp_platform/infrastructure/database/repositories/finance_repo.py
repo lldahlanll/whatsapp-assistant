@@ -204,6 +204,40 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             await session.refresh(model)
             return _account_from_model(model)
 
+    async def ensure_cash_account(self, account: FinanceAccount, cash_names: frozenset[str]) -> None:
+        exists = (
+            select(FinanceAccountModel.id)
+            .where(
+                FinanceAccountModel.owner_jid == account.owner_jid,
+                or_(
+                    FinanceAccountModel.account_type == account.account_type.value,
+                    func.lower(FinanceAccountModel.name).in_(cash_names),
+                ),
+            )
+            .limit(1)
+        )
+        async with self._session() as session:
+            if await session.scalar(exists):
+                return
+        async with self._session() as session:
+            # Dicek ulang di bawah kunci: dua pesan pertama yang bersamaan tidak boleh membuat dua Kas.
+            await _lock_owner(session, account.owner_jid)
+            if await session.scalar(exists):
+                return
+            session.add(
+                FinanceAccountModel(
+                    id=account.id,
+                    owner_jid=account.owner_jid,
+                    name=account.name,
+                    account_type=account.account_type.value,
+                    currency=account.currency,
+                    balance=account.balance,
+                    is_active=True,
+                    created_at=account.created_at,
+                )
+            )
+            await session.commit()
+
     async def get_accounts(self, owner_jid: str, include_inactive: bool = False) -> list[FinanceAccount]:
         async with self._session() as session:
             q = select(FinanceAccountModel).where(FinanceAccountModel.owner_jid == owner_jid)

@@ -27,6 +27,11 @@ class IFinanceRepository(ABC):
     async def create_account(self, account: FinanceAccount) -> FinanceAccount: ...
 
     @abstractmethod
+    async def ensure_cash_account(self, account: FinanceAccount, cash_names: frozenset[str]) -> None:
+        """Simpan ``account`` hanya bila owner belum pernah punya rekening tunai (termasuk yang sudah dihapus)."""
+        ...
+
+    @abstractmethod
     async def get_accounts(self, owner_jid: str, include_inactive: bool = False) -> list[FinanceAccount]: ...
 
     @abstractmethod

@@ -71,7 +71,7 @@ async def test_llm_cannot_confirm_reset_in_same_message(svc: FinanceService) -> 
 
     assert first["status"] == "preview"
     assert again["status"] == "preview"
-    assert len(await svc.get_accounts(str(OWNER))) == 1
+    assert {a.name for a in await svc.get_accounts(str(OWNER))} == {"BCA", "Kas"}
 
 
 async def test_reset_runs_after_user_confirms_in_next_message(svc: FinanceService) -> None:
@@ -105,7 +105,7 @@ async def test_non_affirmative_user_message_cannot_confirm(svc: FinanceService, 
     result = await _call(executor, "finance_reset_data", {"confirm": True}, "msg-2", user_text=text or "")
 
     assert result["status"] != "success"
-    assert len(await svc.get_accounts(str(OWNER))) == 1
+    assert {a.name for a in await svc.get_accounts(str(OWNER))} == {"BCA", "Kas"}
 
 
 @pytest.mark.parametrize("text", ["ya", "Iya, hapus", "ok lanjut", "yakin!", "Ya hapus aja"])

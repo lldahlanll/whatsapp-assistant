@@ -46,6 +46,7 @@ async def _seed(svc) -> dict[str, str]:
 
 async def test_summary_matches_the_bot(client, svc) -> None:
     await _seed(svc)
+    await svc.get_accounts(OWNER)  # Kas bawaan dibuat bot, bukan oleh API yang hanya membaca
     now = now_local()
 
     body = (await client.get("/v1/summary")).json()  # sebelum bot menyalin budget berulang

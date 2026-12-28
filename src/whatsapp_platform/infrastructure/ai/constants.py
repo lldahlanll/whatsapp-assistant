@@ -268,6 +268,17 @@ _FINANCE_KEYWORD_PATTERN = _keyword_pattern(FINANCE_KEYWORDS, _PREFIXABLE_FINANC
 _FINANCE_ACTION_VERB_PATTERN = _keyword_pattern(_FINANCE_ACTION_VERBS, _PREFIXABLE_ACTION_VERBS)
 
 
+# Tarik tunai: uang pindah dari bank ke Kas, bukan pengeluaran. Biaya adminnya tetap pengeluaran.
+_CASH_WITHDRAWAL = re.compile(
+    r"\b(?:tarik|narik|ambil)\s+(?:uang\s+|duit\s+)?(?:tunai|cash)\b|\b(?:tarik|narik)\s+(?:uang|duit)\b", re.IGNORECASE
+)
+_WITHDRAWAL_FEE = re.compile(r"\b(?:biaya|admin|fee)\b", re.IGNORECASE)
+
+
+def is_cash_withdrawal(text: str) -> bool:
+    return bool(_CASH_WITHDRAWAL.search(text)) and not _WITHDRAWAL_FEE.search(text)
+
+
 # "kemarin aku beli apa aja?", "bulan ini paling boros di apa?": menanyakan belanja yang sudah terjadi.
 _SPENT = re.compile(
     r"\b(?:(?:di|mem)?beli(?:in)?|(?:ber)?belanja|jajan|(?:di|mem)?bayar|boros|ngabisin|pengeluaran(?:ku|nya|mu)?"
@@ -303,8 +314,10 @@ def classify_intent(text: str) -> IntentType:
             has_finance = True
         else:
             has_amount = bool(_AMOUNT_PATTERN.search(lower))
-            has_verb = bool(_FINANCE_ACTION_VERB_PATTERN.search(lower)) or bool(
-                TRANSFER_VERB_PATTERN.search(lower)
+            has_verb = (
+                bool(_FINANCE_ACTION_VERB_PATTERN.search(lower))
+                or bool(TRANSFER_VERB_PATTERN.search(lower))
+                or is_cash_withdrawal(lower)
             )
             if has_amount and has_verb:
                 has_finance = True
