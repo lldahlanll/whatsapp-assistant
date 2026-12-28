@@ -62,7 +62,9 @@ def _history(trigger: Message, request: str = "Hapus transaksi kopi", ask: str =
     return [trigger, _msg(ask, outbound=True), _msg(request)]
 
 
-@pytest.mark.parametrize("text", ["Yang 7rb", "2", "yang 7rb aja", "nomor 2 aja ya", "yg kopi 7rb bca", "pake yang kas aja"])
+@pytest.mark.parametrize(
+    "text", ["Yang 7rb", "2", "yang 7rb aja", "nomor 2 aja ya", "yg kopi 7rb bca", "pake yang kas aja"]
+)
 async def test_choice_after_delete_question_gets_delete_tools(text: str) -> None:
     trigger = _msg(text)
     uc, ai = _use_case(_history(trigger))
@@ -218,6 +220,6 @@ def test_edit_tool_picked_by_classifier_comes_with_the_search_tool(picked: str) 
     assert {picked, "finance_get_transaction_detail"} <= names
 
 
-@pytest.mark.parametrize("text", ["parkir goceng pake kas", "tadi abis dua puluh ribu", "dikasih om sejuta"])
+@pytest.mark.parametrize("text", ["parkir lima ribu pake kas", "tadi abis dua puluh ribu", "dikasih om sejuta"])
 def test_amount_in_words_goes_to_the_classifier(text: str) -> None:
     assert needs_llm_classification(text, "chat")

@@ -11,7 +11,7 @@
  {"id": "keluar/edit-video", "status": "pass"},
  {"id": "keluar/reset-hp", "status": "fail"},
  {"id": "keluar/transfer-orang", "status": "fail"},
- {"id": "keluar/goceng", "status": "pass"},
+ {"id": "keluar/nominal-kata", "status": "pass"},
  {"id": "keluar/kata-angka", "status": "pass"},
  {"id": "keluar/typo", "status": "pass"},
  {"id": "keluar/dua-sekaligus", "status": "pass"},

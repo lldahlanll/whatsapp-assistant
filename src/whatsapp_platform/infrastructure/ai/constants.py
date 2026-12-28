@@ -103,7 +103,6 @@ FINANCE_SYSTEM_PROMPT = (
     "Never add the amounts together and never skip one.\n"
     "* As soon as the user supplies a missing detail (e.g. the account), call the tool immediately. "
     "Never say something is recorded unless the tool succeeded.\n"
-    "* Amount slang: seceng=1000, goceng=5000, ceban=10000, gocap/goban=50000, rb/k=thousand, jt=million.\n"
     "* Present financial numbers in Rupiah format (e.g. Rp 50.000, Rp 2.500.000).\n"
     "* If the user specifies a date (e.g. 'kemarin', '20 Agustus', '3 hari lalu'), provide it in 'date' (YYYY-MM-DD). "
     "If no date is mentioned, omit 'date' so it defaults to today.\n"

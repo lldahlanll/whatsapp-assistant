@@ -43,7 +43,7 @@ CASES: tuple[Case, ...] = (
     Case("keluar/edit-video", ("bayar jasa edit video 200rb dari bca",), EXP, new=_exp(200_000)),
     Case("keluar/reset-hp", ("bayar reset hp 100rb pake bca",), EXP, new=_exp(100_000)),
     Case("keluar/transfer-orang", ("transfer ke ibu 500rb dari bca",), EXP, new=_exp(500_000)),
-    Case("keluar/goceng", ("parkir goceng pake kas",), None, new=_exp(5_000, "Kas")),
+    Case("keluar/nominal-kata", ("parkir lima ribu pake kas",), None, new=_exp(5_000, "Kas")),
     Case("keluar/kata-angka", ("beli pulsa lima puluh ribu dari gopay",), EXP, new=_exp(50_000, "GoPay")),
     Case("keluar/typo", ("bli mkn siang 30rb pke gopay",), None, new=_exp(30_000, "GoPay")),
     Case(

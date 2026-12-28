@@ -49,6 +49,8 @@ def test_ambiguous_messages_need_classification(text: str, intent: str) -> None:
         ("halo", "simple_chat"),
         ("cuaca hari ini gimana?", "chat"),
         ("kamu bisa bantu apa aja", "chat"),
+        # Slang nominal sengaja tidak didukung (keputusan pemilik bot): fokus bahasa Indonesia
+        ("parkir goceng pake kas", "chat"),
         # Finance dengan sub-tool yang jelas: router sudah cukup
         ("saldo BCA berapa", "finance"),
         ("catat pengeluaran 50rb buat makan", "finance"),
