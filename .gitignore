@@ -54,3 +54,6 @@ default_session/
 
 # Backup otomatis DB sebelum migrasi
 storage/backups/
+
+# Hasil eval LLM (evals/)
+evals/results/
