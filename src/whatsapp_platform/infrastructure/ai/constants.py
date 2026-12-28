@@ -268,13 +268,35 @@ _FINANCE_KEYWORD_PATTERN = _keyword_pattern(FINANCE_KEYWORDS, _PREFIXABLE_FINANC
 _FINANCE_ACTION_VERB_PATTERN = _keyword_pattern(_FINANCE_ACTION_VERBS, _PREFIXABLE_ACTION_VERBS)
 
 
+# "kemarin aku beli apa aja?", "bulan ini paling boros di apa?": menanyakan belanja yang sudah terjadi.
+_SPENT = re.compile(
+    r"\b(?:(?:di|mem)?beli(?:in)?|(?:ber)?belanja|jajan|(?:di|mem)?bayar|boros|ngabisin|pengeluaran(?:ku|nya|mu)?"
+    r"|(?:uang|duit)(?:ku|nya)?\s+(?:\w+\s+)?(?:keluar|habis|abis)|(?:habis|abis)\s+berapa)\b",
+    re.IGNORECASE,
+)
+_ASKS_WHAT = re.compile(
+    r"\b(?:apa\s+(?:aja|saja)|berapa|ke\s?mana|(?:buat|untuk|di)\s+apa|paling|terbesar|terbanyak)\b", re.IGNORECASE
+)
+_PAST_TIME = re.compile(
+    r"\b(?:hari ini|kemarin|kemaren|tadi|semalam|(?:minggu|bulan|tahun)\s+(?:ini|lalu|kemarin|kemaren)"
+    r"|\d+\s+(?:hari|minggu|bulan)|tanggal\s+\d+|selama ini|sejauh ini)\b"
+    r"|\bpengeluaran",
+    re.IGNORECASE,
+)
+
+
+def is_spending_question(text: str) -> bool:
+    """True bila user bertanya soal belanja yang sudah terjadi, bukan meminta mencatat."""
+    return all(p.search(text) for p in (_SPENT, _ASKS_WHAT, _PAST_TIME))
+
+
 def classify_intent(text: str) -> IntentType:
     """Mendeteksi kategori pesan (obrolan santai atau keuangan)."""
     if not text:
         return "chat"
 
     lower = text.lower()
-    has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower))
+    has_finance = bool(_FINANCE_KEYWORD_PATTERN.search(lower)) or is_spending_question(lower)
 
     if not has_finance:
         if bool(_TRANSFER_SHORTCUT.search(lower)):

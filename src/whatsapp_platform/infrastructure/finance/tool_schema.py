@@ -171,9 +171,19 @@ FINANCE_TOOLS: list[ToolDefinition] = [
         description=(
             "Mengambil riwayat transaksi pengguna dengan filter opsional. "
             "Gunakan ketika pengguna ingin melihat histori transaksi, "
-            "cek pengeluaran terakhir, atau mencari transaksi tertentu."
+            "cek pengeluaran terakhir, atau mencari transaksi tertentu. "
+            "Untuk satu hari ('kemarin', 'hari ini') isi date_from dan date_to dengan tanggal yang sama."
         ),
         parameters=[
+            ToolParameter(
+                name="keyword",
+                type="string",
+                description=(
+                    "Kata di catatan transaksi, misalnya 'kopi' untuk 'riwayat transaksi kopi'. "
+                    "Bukan untuk nama kategori atau rekening."
+                ),
+                required=False,
+            ),
             ToolParameter(
                 name="limit",
                 type="integer",

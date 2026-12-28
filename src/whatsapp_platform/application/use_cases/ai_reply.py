@@ -28,11 +28,13 @@ from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_REMINDER_NOTE,
     UNBACKED_REMINDER_REPLY,
     UNBACKED_SAVE_REPLY,
+    UNBACKED_UPDATE_REPLY,
     is_delete_claim,
     is_save_claim,
     is_unbacked_finance_action_claim,
     is_unbacked_finance_claim,
     is_unbacked_reminder_claim,
+    is_update_claim,
 )
 from whatsapp_platform.infrastructure.ai.constants import (
     AI_IMAGE_DEFAULT_MIME_TYPE,
@@ -142,6 +144,11 @@ def _as_utc(ts: datetime) -> datetime:
 
 # Balasan pilihan yang lebih dari dua kata: "yang 7rb aja", "nomor 2 aja ya", "pake yang kas aja".
 _CHOICE_REPLY = re.compile(r"(?:yang|yg|nomor|nomer|no|pake|pakai|pke|dari)\b(?:\s+\S+){1,4}$")
+# Koreksi atas yang baru dicatat: "eh salah, harusnya 16rb", "bukan 15rb tapi 16rb".
+_CORRECTION_REPLY = re.compile(
+    r"(?:(?:eh|ups|aduh|oh|maaf|sori|sorry)\W+)?"
+    r"(?:salah(?!\s+satu)|(?:se)?harusnya|maksud(?:ku|nya)?|ralat|koreksi|bukan)\b[^?]{0,60}$"
+)
 _FINANCE_CONTEXT_WORDS = (
     "konfirmasi", "yakin", "rekening", "transaksi", "saldo", "budget", "anggaran", "kategori", "hapus",
 )
@@ -237,6 +244,7 @@ class AIReplyUseCase:
                 clean_trigger in confirmation_words
                 or len(clean_trigger.split()) <= 2
                 or _CHOICE_REPLY.match(clean_trigger)
+                or _CORRECTION_REPLY.match(clean_trigger)
             ):
                 try:
                     recent = [
@@ -435,6 +443,9 @@ class AIReplyUseCase:
             if not succeeded:
                 return UNBACKED_REMINDER_REPLY
             notes.append(UNBACKED_REMINDER_NOTE)
+        if all("_get_" in name or "_list" in name for name in succeeded) and is_update_claim(reply):
+            logger.warning("Blocked unbacked update claim", chat=chat, intent=intent)
+            return UNBACKED_UPDATE_REPLY
         if not succeeded and is_save_claim(reply):
             logger.warning("Blocked unbacked save claim", chat=chat, intent=intent)
             return UNBACKED_SAVE_REPLY

@@ -633,6 +633,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
         transaction_type: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
+        keyword: str | None = None,
     ) -> list[FinanceTransaction]:
         async with self._session() as session:
             q = select(FinanceTransactionModel).where(
@@ -650,6 +651,8 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                 q = q.where(FinanceTransactionModel.transaction_date >= date_from)
             if date_to:
                 q = q.where(FinanceTransactionModel.transaction_date <= date_to)
+            if keyword:
+                q = q.where(FinanceTransactionModel.description.icontains(keyword, autoescape=True))
             q = q.order_by(FinanceTransactionModel.transaction_date.desc()).limit(limit)
 
             result = await session.execute(q)
