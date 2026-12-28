@@ -60,7 +60,12 @@ def is_unbacked_finance_action_claim(user_text: str | None, reply: str | None) -
         return False
     if not any(k in lower for k in FINANCE_KEYWORDS) and not any(k in lower for k in BUDGET_TERMS):
         return False
-    return bool(_FINANCE_ACTION_CLAIM.search(reply))
+    # "belum dicatat, saldo tidak cukup" adalah alasan yang jujur; penyangkalan sesudah klaim tidak dihitung.
+    return any(
+        not _NOT_DONE.search(sentence, 0, claim.end())
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", reply)
+        for claim in _FINANCE_ACTION_CLAIM.finditer(sentence)
+    )
 
 
 # ── Penghapusan ───────────────────────────────────────────────────────────────

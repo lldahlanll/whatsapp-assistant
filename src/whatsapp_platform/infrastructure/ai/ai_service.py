@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from whatsapp_platform.infrastructure.ai.claim_guard import UNBACKED_CLAIM_REPLY, is_unbacked_finance_claim
+from whatsapp_platform.infrastructure.ai.claim_guard import (
+    UNBACKED_CLAIM_REPLY,
+    is_save_claim,
+    is_unbacked_finance_claim,
+)
 from whatsapp_platform.infrastructure.ai.compact_formatter import compact_tool_result
 from whatsapp_platform.infrastructure.ai.constants import (
     DEFAULT_MODELS,
@@ -44,6 +48,10 @@ RECORD_TOOL_NAMES = frozenset({"finance_add_expense", "finance_add_income", "fin
 MAX_ITERATIONS_PER_MESSAGE = 8
 MORE_TRANSACTIONS_HINT = (
     "\nIf the user's message contains another transaction that is not recorded yet, call its tool now."
+)
+NOT_RECORDED_HINT = (
+    "\nNothing has been recorded by this lookup. If the user asked to record a transaction, call its tool now; "
+    "otherwise answer from this data."
 )
 
 
@@ -396,11 +404,14 @@ class AIService:
             )
 
         # "makan 30rb dan parkir 5rb": LLM sering memanggil tool satu per satu, jadi jangan berhenti di yang pertama.
-        amounts = max(1, count_amounts(user_text))
+        stated_amounts = count_amounts(user_text)
+        amounts = max(1, stated_amounts)
+        may_record = stated_amounts > 0 and not RECORD_TOOL_NAMES.isdisjoint(t.name for t in tools or [])
         if amounts > 1:
             max_tool_iterations = max(max_tool_iterations, min(amounts + 1, MAX_ITERATIONS_PER_MESSAGE))
         recorded: dict[str, str] = {}
         record_failed = False
+        only_lookups = True
 
         def with_confirmations(final: AIResponse) -> AIResponse:
             """Yang sudah tercatat dilaporkan apa adanya; teks LLM ikut hanya bila bertanya atau ada yang gagal."""
@@ -423,11 +434,15 @@ class AIService:
 
             # If LLM did not request any tool calls, return the final text response
             if not response.tool_calls:
-                if (
-                    iterations == 0
-                    and intent == "finance"
-                    and is_unbacked_finance_claim(user_text, response.text)
-                ):
+                unbacked = (
+                    iterations == 0 and intent == "finance" and is_unbacked_finance_claim(user_text, response.text)
+                )
+                # Setelah tool baca saja, "sudah dicatat" tetap palsu, kecuali user memang menanyakannya.
+                false_record = (
+                    iterations > 0 and may_record and only_lookups
+                    and "?" not in (user_text or "") and is_save_claim(response.text)
+                )
+                if unbacked or false_record:
                     logger.warning("Blocked unbacked finance success claim", chat=chat_jid, intent=intent)
                     response.text = UNBACKED_CLAIM_REPLY
                 return with_confirmations(response)
@@ -466,7 +481,11 @@ class AIService:
                     else:
                         record_failed = True
                 all_recorded = all_recorded and tc.name in RECORD_TOOL_NAMES and fast_path_reply is not None
+                is_lookup = tc.name.startswith("finance_get_")
+                only_lookups = only_lookups and is_lookup
                 content = compact_tool_result(tc.name, tool_output, max_chars=max_tool_result_chars)
+                if is_lookup and may_record and not recorded:
+                    content += NOT_RECORDED_HINT
                 if amounts > 1:
                     content += MORE_TRANSACTIONS_HINT
                 curr_messages.append(
@@ -477,6 +496,8 @@ class AIService:
             local_reply: list[str] | None = None
             if all_recorded and len(recorded) >= amounts:
                 local_reply = list(recorded.values())
+            elif is_lookup and may_record and len(recorded) < amounts:
+                pass  # LLM baru mengecek saldo/riwayat; transaksi yang diminta user belum tercatat.
             elif len(response.tool_calls) == 1 and fast_path_reply and not all_recorded:
                 local_reply = [*recorded.values(), fast_path_reply]
             if local_reply:
