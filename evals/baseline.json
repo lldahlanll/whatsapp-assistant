@@ -92,5 +92,16 @@
  {"id": "ingat/catat-dulu", "status": "pass"},
  {"id": "ingat/memori", "status": "pass"},
  {"id": "grup/catat", "status": "pass"},
- {"id": "grup/saldo", "status": "pass"}
+ {"id": "grup/saldo", "status": "pass"},
+ {"id": "struk/tunai", "status": "pass"},
+ {"id": "struk/belum-ya", "status": "pass"},
+ {"id": "struk/redup-qris", "status": "pass"},
+ {"id": "struk/panjang", "status": "pass"},
+ {"id": "struk/terpotong", "status": "pass"},
+ {"id": "struk/koreksi", "status": "pass"},
+ {"id": "struk/batal", "status": "pass"},
+ {"id": "struk/ganti-topik", "status": "pass"},
+ {"id": "struk/ya-untuk-hapus", "status": "pass"},
+ {"id": "struk/bukan-struk", "status": "pass"},
+ {"id": "struk/tanya-isi", "status": "pass"}
 ]

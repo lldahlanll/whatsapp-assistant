@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
@@ -16,7 +17,7 @@ from whatsapp_platform.application.use_cases.ai_reply import AIReplyUseCase, str
 from whatsapp_platform.domain.entities.finance import AccountType
 from whatsapp_platform.domain.entities.message import Message, MessageDirection
 from whatsapp_platform.domain.value_objects.jid import JID
-from whatsapp_platform.domain.value_objects.message_content import TextContent
+from whatsapp_platform.domain.value_objects.message_content import MediaContent, MediaType, TextContent
 from whatsapp_platform.features.ai.memory_store import UserMemoryStore
 from whatsapp_platform.features.finance.service import FinanceService
 from whatsapp_platform.features.scheduler.service import SchedulerService
@@ -152,6 +153,11 @@ class World:
     async def say(self, use_case: AIReplyUseCase, body: str) -> str:
         """Kirim satu pesan user dan simpan balasan bot ke riwayat."""
         trigger = self._message(body)
+        if self.case.photo and not self.messages:
+            data = (Path(__file__).parent / "photos" / f"{self.case.photo}.jpg").read_bytes()
+            trigger.content = MediaContent(
+                media_type=MediaType.IMAGE, mime_type="image/jpeg", caption=body or None, file_bytes=data
+            )
         self.messages.insert(0, trigger)
         reply = strip_emojis((await use_case.execute(str(self.chat), trigger)).text)
         self.messages.insert(0, self._message(reply, outbound=True))
