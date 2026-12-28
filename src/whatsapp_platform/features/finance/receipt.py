@@ -33,7 +33,8 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger()
 
-DRAFT_TTL_SECONDS = 30 * 60
+DRAFT_TTL_SECONDS = 24 * 60 * 60
+_SHOW_AGAIN_AFTER_SECONDS = 30 * 60  # "ya" yang telat bisa jadi untuk hal lain, jadi struknya diperlihatkan lagi
 _MAX_TOTAL = 10**12
 _OLD_AFTER = timedelta(days=31)
 _CATEGORIES = [c["name"] for c in DEFAULT_EXPENSE_CATEGORIES]
@@ -111,7 +112,7 @@ def asks_to_record(caption: str) -> bool:
 class ReceiptDraft:
     photo_id: str
     created_at: datetime
-    expires_from: float
+    shown_at: float
     merchant: str | None
     day: date
     day_known: bool
@@ -262,7 +263,7 @@ class ReceiptRecorder:
         draft = ReceiptDraft(
             photo_id=msg.id,
             created_at=msg.timestamp,
-            expires_from=time.monotonic(),
+            shown_at=time.monotonic(),
             merchant=_clean(data.get("merchant")),
             day=day or now_local().date(),
             day_known=day is not None,
@@ -283,7 +284,7 @@ class ReceiptRecorder:
     async def answer(self, msg: Message, text: str, since: datetime | None = None) -> tuple[str | None, str | None]:
         """(balasan atas draf, None), atau (None, catatan) bila pesan itu bukan tentang struk dan draf dilupakan."""
         now = time.monotonic()
-        self._drafts = {k: d for k, d in self._drafts.items() if now - d.expires_from <= DRAFT_TTL_SECONDS}
+        self._drafts = {k: d for k, d in self._drafts.items() if now - d.shown_at <= DRAFT_TTL_SECONDS}
         draft = self._drafts.pop(self._key(msg), None)
         if draft is None or (since is not None and draft.created_at <= since):
             return None, None
@@ -298,10 +299,12 @@ class ReceiptRecorder:
         if reply.cancels:
             return "Oke, struk itu tidak dicatat.", None
 
+        late = now - draft.shown_at > _SHOW_AGAIN_AFTER_SECONDS
+        draft.shown_at = now
         self._drafts[self._key(msg)] = draft
         self._apply(draft, reply)
         # Yang diubah diperlihatkan dulu sebelum dicatat; menyebut rekening saja berarti setuju.
-        if draft.total and draft.account and not reply.show_first and (reply.agrees or reply.account):
+        if draft.total and draft.account and not late and not reply.show_first and (reply.agrees or reply.account):
             return await self._record(msg, draft), None
         question = await self._ask(msg, draft, accounts)
         if reply.unknown_wallet:

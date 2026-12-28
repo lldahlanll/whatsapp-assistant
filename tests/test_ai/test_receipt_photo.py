@@ -1,6 +1,7 @@
 """Catat dari foto struk: bot menampilkan hasil bacaan dulu, lalu mencatat hanya setelah user setuju."""
 
 import json
+import time
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -252,13 +253,40 @@ async def test_draft_belongs_to_the_sender(bot: Bot) -> None:
     assert await bot.recorded() == []
 
 
-async def test_draft_expires(bot: Bot, monkeypatch) -> None:
+def _later(monkeypatch, minutes: int) -> None:
     from whatsapp_platform.features.finance import receipt
 
+    now = time.monotonic() + minutes * 60
+    monkeypatch.setattr(receipt, "time", SimpleNamespace(monotonic=lambda: now))
+
+
+async def test_draft_expires_after_a_day(bot: Bot, monkeypatch) -> None:
     await bot.photo(_receipt(payment="Tunai"))
-    monkeypatch.setattr(receipt, "DRAFT_TTL_SECONDS", -1)
+    _later(monkeypatch, 24 * 60 + 1)
     assert await bot.say("ya") == "jawaban LLM biasa"
     assert await bot.recorded() == []
+
+
+@pytest.mark.parametrize("minutes", [5, 38, 23 * 60])
+async def test_late_correction_still_reaches_the_receipt(bot: Bot, monkeypatch, minutes: int) -> None:
+    await bot.photo(_receipt())
+    _later(monkeypatch, minutes)
+    reply = await bot.say("tolong rubah totalnya jadi 5rb, dan tanggalnya hari ini")
+    assert "Rp 5.000" in reply and now_local().date().isoformat() in reply and "belum dicatat" in reply
+    assert await bot.recorded() == []
+    await bot.say("bca")
+    assert await bot.recorded() == [(5_000, "BCA", "TOKO MAJU JAYA", "Belanja", now_local().date())]
+
+
+@pytest.mark.parametrize("answer", ["ya", "bca"])
+async def test_late_yes_shows_the_receipt_again_before_recording(bot: Bot, monkeypatch, answer: str) -> None:
+    await bot.photo(_receipt(payment="Debit BCA"))
+    _later(monkeypatch, 38)
+    reply = await bot.say(answer)
+    assert "belum dicatat" in reply and "Rp 74.500" in reply
+    assert await bot.recorded() == []
+    await bot.say("ya")
+    assert await bot.recorded() == [SAVED]
 
 
 async def test_context_reset_forgets_the_draft(bot: Bot) -> None:
