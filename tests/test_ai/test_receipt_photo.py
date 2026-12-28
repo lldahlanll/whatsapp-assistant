@@ -48,13 +48,15 @@ class Bot:
         self.uc = AIReplyUseCase(
             ai_service=self.ai, get_conv_uc=SimpleNamespace(execute=AsyncMock(return_value=[])), tool_executor=executor
         )
+        self.understood = "{}"  # jawaban LLM kecil yang memahami balasan di luar daftar kata
         self.llm("jawaban LLM biasa")
         self.count = 0
 
     def llm(self, text: str) -> None:
         for call in (self.ai.generate_reply, self.ai.generate_reply_with_tools):
-            call.side_effect = lambda **_: AIResponse(
-                text=text, provider_used="x", key_index_used=0, token_usage=None, latency_ms=1.0
+            call.side_effect = lambda **kwargs: AIResponse(
+                text=self.understood if kwargs.get("intent") == "intent_classifier" else text,
+                provider_used="x", key_index_used=0, token_usage=None, latency_ms=1.0
             )
 
     async def _send(self, content, sender: JID, chat: JID | None, **kwargs) -> str:
@@ -206,7 +208,8 @@ async def test_cancel_drops_the_draft(bot: Bot, answer: str) -> None:
 )
 async def test_another_message_goes_to_the_bot_and_ends_the_draft(bot: Bot, text: str) -> None:
     await bot.photo(_receipt(payment="Tunai"))
-    assert await bot.say(text) == "jawaban LLM biasa"
+    reply = await bot.say(text)
+    assert reply.startswith("jawaban LLM biasa") and "TOKO MAJU JAYA Rp 74.500 belum dicatat" in reply
     # "ya" sekarang menjawab hal lain (misalnya konfirmasi hapus), bukan struk tadi.
     assert await bot.say("ya") == "jawaban LLM biasa"
     assert await bot.recorded() == []
@@ -369,7 +372,7 @@ async def test_impossible_date_changes_nothing(bot: Bot, answer: str) -> None:
 @pytest.mark.parametrize("text", ["beli bensin 20rb kemarin", "rapat tanggal 20 november"])
 async def test_a_date_in_another_message_is_not_a_correction(bot: Bot, text: str) -> None:
     await bot.photo(_receipt(payment="Tunai"))
-    assert await bot.say(text) == "jawaban LLM biasa"
+    assert (await bot.say(text)).startswith("jawaban LLM biasa")
     assert await bot.recorded() == []
 
 
@@ -405,3 +408,119 @@ async def test_income_or_deleted_expense_is_not_a_repeat(bot: Bot) -> None:
     await bot.svc.delete_transaction(OWNER, expense.id)
     assert "sudah ada" not in (await bot.photo(_receipt())).lower()
     assert "sudah ada" not in (await bot.photo(_receipt(date=now_local().date().isoformat()))).lower()
+
+
+# ── Balasan bebas: beberapa perubahan sekaligus, bertahap, atau di caption foto ──
+
+
+def _about(**changes) -> str:
+    empty = {"about_receipt": True, "cancel": False, "total": None, "date": None, "account": None}
+    return json.dumps(empty | {"category": None, "merchant": None} | changes)
+
+
+TODAY = now_local().date()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "rubah total nya 10rb , tanggal hari ini , menggunakan gopay",
+        "ganti tanggalnya hari ini, totalnya sepuluh ribu dan pakai gopay",
+        "ubah jadi 10.000 tanggal hari ini rekeningnya gopay",
+    ],
+)
+async def test_three_changes_in_one_reply(bot: Bot, answer: str) -> None:
+    await bot.photo(_receipt(date="2017-07-05"))
+    reply = await bot.say(answer)
+    assert "Rp 10.000" in reply and TODAY.isoformat() in reply and "Rekening: GoPay" in reply
+    assert await bot.recorded() == []
+    await bot.say("ya")
+    assert [(r[0], r[1], r[4]) for r in await bot.recorded()] == [(10_000, "GoPay", TODAY)]
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 0, 2)])
+async def test_changes_one_by_one(bot: Bot, order: tuple[int, ...]) -> None:
+    steps = ["tanggal nya hari ini", "totalnya sepuluh ribu", "pake gopay"]
+    await bot.photo(_receipt(date="2017-07-05"))
+    for i in order:
+        await bot.say(steps[i])
+    assert [(r[0], r[1], r[4]) for r in await bot.recorded()] == [(10_000, "GoPay", TODAY)]
+
+
+async def test_caption_can_correct_the_receipt(bot: Bot) -> None:
+    reply = await bot.photo(_receipt(date="2017-07-05"), "tanggal nya hari ini")
+    assert "belum dicatat" in reply and TODAY.isoformat() in reply and "2017" not in reply
+    await bot.say("totalnya sepuluh ribu")
+    await bot.say("pake gopay")
+    assert [(r[0], r[1], r[4]) for r in await bot.recorded()] == [(10_000, "GoPay", TODAY)]
+
+
+async def test_changing_only_the_account_is_shown_first(bot: Bot) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    assert "Rekening: BCA" in await bot.say("ganti rekeningnya bca")
+    assert await bot.recorded() == []
+
+
+async def test_free_wording_is_understood_by_the_llm_but_shown_first(bot: Bot) -> None:
+    await bot.photo(_receipt(date="2017-07-05"))
+    bot.understood = _about(total=10_000, date=TODAY.isoformat(), account="gopay", category="Transport")
+    reply = await bot.say("kayaknya kebaca keliru deh, mestinya 10rb terus belanjanya barusan, dompetnya gopay")
+    assert "Rp 10.000" in reply and TODAY.isoformat() in reply
+    assert "Rekening: GoPay" in reply and "Kategori: Transport" in reply
+    assert await bot.recorded() == []
+    await bot.say("ya")
+    assert await bot.recorded() == [(10_000, "GoPay", "TOKO MAJU JAYA", "Transport", TODAY)]
+
+
+async def test_shop_name_can_be_changed(bot: Bot) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    bot.understood = _about(merchant="Warung Contoh")
+    assert "Toko: Warung Contoh" in await bot.say("tokonya warung contoh")
+
+
+@pytest.mark.parametrize(
+    "invented",
+    [
+        {"total": 99_000}, {"account": "Mandiri"}, {"merchant": "Toko Lain"}, {"category": "Aneh"},
+        {"date": "2999-01-01"},
+    ],
+)
+async def test_values_the_user_did_not_write_are_ignored(bot: Bot, invented: dict) -> None:
+    before = await bot.photo(_receipt(payment="Tunai"))
+    bot.understood = _about(**invented)
+    assert await bot.say("tolong dibetulkan dulu datanya") == before
+    assert await bot.recorded() == []
+
+
+async def test_free_wording_can_cancel(bot: Bot) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    bot.understood = _about(cancel=True)
+    assert "tidak dicatat" in (await bot.say("lupakan struk yang barusan")).lower()
+    assert await bot.recorded() == []
+
+
+@pytest.mark.parametrize("broken", ["maaf", "{", "[]", '{"about_receipt": "ya"}'])
+async def test_unusable_understanding_falls_back_with_a_note(bot: Bot, broken: str) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+    bot.understood = broken
+    assert "kirim ulang fotonya" in await bot.say("lagi ngapain")
+    assert "kirim ulang" not in await bot.say("lagi ngapain")  # hanya diberitahu sekali
+
+
+async def test_failing_understanding_does_not_lose_the_reply(bot: Bot) -> None:
+    await bot.photo(_receipt(payment="Tunai"))
+
+    def reply(**kwargs):
+        if kwargs["intent"] == "intent_classifier":
+            raise RuntimeError("semua model sibuk")
+        return AIResponse(text="halo", provider_used="x", key_index_used=0, token_usage=None, latency_ms=1.0)
+
+    bot.ai.generate_reply.side_effect = reply
+    assert (await bot.say("lagi ngapain")).startswith("halo")
+
+
+async def test_caption_about_something_else_changes_nothing(bot: Bot) -> None:
+    bot.understood = json.dumps({"about_receipt": False})
+    assert "Rp 74.500" in await bot.photo(_receipt(), "makan bareng 3 orang")
+    bot.understood = _about(cancel=True)
+    assert "Rp 74.500" in await bot.photo(_receipt(), "belanja mingguan")
