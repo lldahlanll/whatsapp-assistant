@@ -6,6 +6,7 @@ adalah karangan LLM dan data tidak tersimpan. Balasan itu diganti peringatan juj
 
 import re
 
+from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
 from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, FINANCE_KEYWORDS
 
 _SUCCESS_CLAIM = re.compile(
@@ -32,7 +33,7 @@ def is_unbacked_finance_claim(user_text: str | None, reply: str | None) -> bool:
 
 # Klaim mutasi finance yang spesifik (dipakai saat jalur tool bukan finance, mis. pesan campuran
 # "ingetin bayar air besok, catat juga makan 50rb" yang dirutekan ke tool pengingat saja).
-_AMOUNT = re.compile(r"(?i)(\brp\.?\s?\d|\b\d+([.,]\d+)?\s?(rb|ribu|k|jt|juta)\b|\b\d{4,}\b)")
+_AMOUNT = re.compile(rf"(?i)(\brp\.?\s?\d|\b\d+([.,]\d+)?\s?(rb|ribu|k|jt|juta)\b|\b\d{{4,}}\b|{AMOUNT_WORDS})")
 _FINANCE_NOUN = r"(pengeluaran|pemasukan|transaksi|transfer|saldo|budget|anggaran|rekening|dompet)"
 _FINANCE_VERB = r"(dicatat|tercatat|ditambahkan|tersimpan|disimpan|diatur|dihapus|diperbarui|ditransfer|berhasil)"
 _FINANCE_ACTION_CLAIM = re.compile(
@@ -59,7 +60,12 @@ def is_unbacked_finance_action_claim(user_text: str | None, reply: str | None) -
         return False
     if not any(k in lower for k in FINANCE_KEYWORDS) and not any(k in lower for k in BUDGET_TERMS):
         return False
-    return bool(_FINANCE_ACTION_CLAIM.search(reply))
+    # "belum dicatat, saldo tidak cukup" adalah alasan yang jujur; penyangkalan sesudah klaim tidak dihitung.
+    return any(
+        not _NOT_DONE.search(sentence, 0, claim.end())
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", reply)
+        for claim in _FINANCE_ACTION_CLAIM.finditer(sentence)
+    )
 
 
 # ── Penghapusan ───────────────────────────────────────────────────────────────
@@ -69,7 +75,9 @@ _DELETE_NOUN = re.compile(rf"(?i)\b(?:{_FINANCE_NOUN}|kategori|txn)|\brp\b")
 _DELETE_DONE = re.compile(
     r"(?i)\b(?:telah|sudah|udah|berhasil)\s+(?:(?:berhasil|saya|aku)\s+)?(?:di|ku)?hapus\b|\bdihapus\W*$"
 )
-_NOT_DONE = re.compile(r"(?i)\b(?:belum|tidak|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b")
+_NOT_DONE = re.compile(
+    r"(?i)\b(?:belum|tidak|nggak|enggak|gak|ga|bukan|gagal|ingin|mau|akan|bisa|dapat|perlu|harus|jangan)\b"
+)
 
 UNBACKED_DELETE_REPLY = (
     "Maaf, belum ada data yang dihapus barusan. "
@@ -86,6 +94,34 @@ def is_delete_claim(reply: str | None) -> bool:
     return any(
         _DELETE_NOUN.search(line) and _DELETE_DONE.search(line) and not _NOT_DONE.search(line)
         for line in (reply or "").replace("*", "").splitlines()
+    )
+
+
+# ── Pencatatan ────────────────────────────────────────────────────────────────
+# "Catatan tersimpan: parkir" tanpa satu tool pun yang sukses.
+
+_SAVE_DONE = re.compile(
+    r"(?i)\bcatatan\s+(?:sudah\s+|telah\s+|berhasil\s+)?(?:tersimpan|disimpan)\b"
+    r"|\b(?:sudah|telah|udah|berhasil)\s+(?:berhasil\s+|saya\s+|aku\s+)?(?:di|ter|ku)?(?:catat|simpan)\b"
+    r"|\b(?:transaksi|pengeluaran|pemasukan)\s+(?:dicatat|tercatat|tersimpan)\b"
+)
+
+UNBACKED_SAVE_REPLY = (
+    "Maaf, belum ada yang tercatat barusan. "
+    "Coba ulangi dengan nominal dan rekeningnya, contoh: _'parkir 5rb pakai kas'_."
+)
+
+
+def is_save_claim(reply: str | None) -> bool:
+    """True bila balasan menyatakan sesuatu sudah dicatat/disimpan.
+
+    Pemanggil wajib memastikan tidak ada tool apa pun yang sukses di giliran ini.
+    """
+    return any(
+        (claim := _SAVE_DONE.search(sentence))
+        and not _NOT_DONE.search(sentence, 0, claim.end())  # "..., bukan cash" sesudahnya bukan penyangkalan
+        and not sentence.endswith("?")
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", (reply or "").replace("*", ""))
     )
 
 
@@ -106,6 +142,7 @@ _REMINDER_CLAIM = re.compile(
     r"(ingatkan|ingetin|ingatin|kabari|kabarin|beritahu|kasih tahu)\b"
     r"|\b(aku|saya)\s+(akan\s+)?(ingatkan|ingetin|ingatin|kabari|kabarin)\s+(kamu|kak|kakak|anda|lagi|nanti|\d)"
     r"|\bkuingatkan\b"
+    r"|\b(sudah|telah|udah)\s+(saya\s+|aku\s+|ku)?(buat|bikin|set|pasang|jadwal)(kan|in)?\s+(pengingat|reminder|alarm)"
     r")"
 )
 

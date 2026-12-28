@@ -27,7 +27,9 @@ from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_FINANCE_NOTE,
     UNBACKED_REMINDER_NOTE,
     UNBACKED_REMINDER_REPLY,
+    UNBACKED_SAVE_REPLY,
     is_delete_claim,
+    is_save_claim,
     is_unbacked_finance_action_claim,
     is_unbacked_finance_claim,
     is_unbacked_reminder_claim,
@@ -138,8 +140,8 @@ def _as_utc(ts: datetime) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
-# Balasan pilihan yang lebih dari dua kata: "yang 7rb aja", "nomor 2 aja ya".
-_CHOICE_REPLY = re.compile(r"(?:yang|yg|nomor|nomer|no)\b(?:\s+\S+){1,4}$")
+# Balasan pilihan yang lebih dari dua kata: "yang 7rb aja", "nomor 2 aja ya", "pake yang kas aja".
+_CHOICE_REPLY = re.compile(r"(?:yang|yg|nomor|nomer|no|pake|pakai|pke|dari)\b(?:\s+\S+){1,4}$")
 _FINANCE_CONTEXT_WORDS = (
     "konfirmasi", "yakin", "rekening", "transaksi", "saldo", "budget", "anggaran", "kategori", "hapus",
 )
@@ -433,6 +435,9 @@ class AIReplyUseCase:
             if not succeeded:
                 return UNBACKED_REMINDER_REPLY
             notes.append(UNBACKED_REMINDER_NOTE)
+        if not succeeded and is_save_claim(reply):
+            logger.warning("Blocked unbacked save claim", chat=chat, intent=intent)
+            return UNBACKED_SAVE_REPLY
         return "\n\n".join([reply, *notes]) if notes else reply
 
     async def _render_memory(self, chat_jid_str: str, trigger_message: Message) -> str:

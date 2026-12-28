@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
 from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
@@ -35,7 +36,8 @@ _EDIT_TOOL_NAMES: tuple[str, ...] = (
 # "ganti oli motor 150rb" / "bayar edit video 200rb": ada nominal tetapi tidak ada kata koreksi yang
 # tegas, jadi bisa saja pengeluaran baru. Nominal tanpa satuan dibatasi agar tanggal/ID tidak ikut.
 _AMOUNT = re.compile(
-    r"\brp\.?\s*\d|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|(?<![\w.-])(?:\d{1,3}(?:\.\d{3})+|\d{4,})(?![\w-])",
+    r"\brp\.?\s*\d|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|(?<![\w.-])(?:\d{1,3}(?:\.\d{3})+|\d{4,})(?![\w-])"
+    rf"|{AMOUNT_WORDS}",
     re.IGNORECASE,
 )
 _CLEAR_EDIT = re.compile(
@@ -43,6 +45,27 @@ _CLEAR_EDIT = re.compile(
     r"|edit\s+(?:transaksi|catatan|harga|nominal))\b",
     re.IGNORECASE,
 )
+
+
+def count_amounts(text: str | None) -> int:
+    """Berapa nominal uang yang disebut dalam pesan."""
+    return len(_AMOUNT.findall(text or ""))
+
+
+def _is_confirmation(lower: str) -> bool:
+    """Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi.
+
+    "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi, dan "hapus aja" menjawab
+    konfirmasi sedangkan "hapus budget hiburan" adalah perintah baru.
+    """
+    words = re.findall(r"\w+", lower)
+    return len(words) <= 3 and (
+        any(kw in words for kw in (
+            "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
+            "yakin", "benar", "betul", "setuju",
+        ))
+        or ("hapus" in words and set(words) <= _BARE_DELETE_WORDS)
+    )
 
 
 def _may_be_new_transaction(lower: str) -> bool:
@@ -62,22 +85,33 @@ def select_tools(
     lower = text.lower() if text else ""
 
     if intent == "finance":
-        chosen = [_FINANCE_TOOL_MAP[n] for n in finance_tool_names or [] if n in _FINANCE_TOOL_MAP]
+        wanted = list(finance_tool_names or [])
+        if {"finance_update_transaction", "finance_delete_transaction"} & set(wanted):
+            # Ubah/hapus butuh ID, jadi tool pencarinya harus ikut.
+            wanted = list(dict.fromkeys([*wanted, *_EDIT_TOOL_NAMES]))
+        chosen = [_FINANCE_TOOL_MAP[n] for n in wanted if n in _FINANCE_TOOL_MAP]
         return chosen or _select_finance_tools(lower)
 
     return None
 
 
 def select_followup_tool_names(text: str, earlier_requests: list[str]) -> list[str] | None:
-    """Tool untuk jawaban pendek atas balasan finance bot ("Yang 7rb"); None bila teksnya jelas sendiri.
+    """Tool untuk jawaban pendek atas balasan finance bot ("Yang 7rb", "ya"); None bila teksnya jelas sendiri.
 
     ``earlier_requests``: pesan user sebelumnya, terbaru dulu. Tool dari permintaan terakhir yang jelas
     digabung dengan tool catat dan ubah, karena "kopi 20rb" bisa juga pengeluaran baru.
     """
-    if match_finance_tools(text.lower()):
+    own = match_finance_tools(text.lower()) or []
+    if own and not _is_confirmation(text.lower()):
         return None
-    earlier = next((tools for t in earlier_requests if (tools := match_finance_tools(t.lower()))), [])
-    return list(dict.fromkeys([*(t.name for t in earlier), *_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES]))
+    earlier = next(
+        (tools for t in earlier_requests
+         if not _is_confirmation(t.lower()) and (tools := match_finance_tools(t.lower()))),
+        [],
+    )
+    # "ya" hanya menjalankan yang diminta sebelumnya; pilihan seperti "kopi 20rb" bisa juga pengeluaran baru.
+    extra = () if own else (*_MUTATION_TOOL_NAMES, *_EDIT_TOOL_NAMES)
+    return list(dict.fromkeys([*(t.name for t in [*own, *earlier]), *extra]))
 
 
 def _select_finance_tools(lower: str) -> list[ToolDefinition]:
@@ -120,17 +154,7 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
     is_balance_query = any(kw in lower for kw in (
         "saldo", "berapa uang", "berapa duit", "berapa sisa", "cek saldo",
     ))
-    # Hanya balasan pendek ("ya", "iya, buatkan", "ya hapus aja") yang dianggap konfirmasi;
-    # "saldo berapa ya" atau "mahal ya" bukan jawaban atas prompt konfirmasi.
-    words = re.findall(r"\w+", lower)
-    # "hapus aja" menjawab konfirmasi, tetapi "hapus budget hiburan" adalah perintah baru.
-    is_confirmation = len(words) <= 3 and (
-        any(kw in words for kw in (
-            "ya", "iya", "y", "yes", "oke", "ok", "lanjut", "lanjutkan",
-            "yakin", "benar", "betul", "setuju",
-        ))
-        or ("hapus" in words and set(words) <= _BARE_DELETE_WORDS)
-    )
+    is_confirmation = _is_confirmation(lower)
     is_kategori_query = any(kw in lower for kw in ("kategori", "kategori apa"))
     is_category_manage = "kategori" in lower and any(kw in lower for kw in (
         "tambah", "buat", "bikin", "baru", "hapus", "buang",
