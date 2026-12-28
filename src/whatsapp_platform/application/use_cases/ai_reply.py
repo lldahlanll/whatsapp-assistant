@@ -21,9 +21,9 @@ from whatsapp_platform.domain.value_objects.message_content import (
 )
 from whatsapp_platform.features.finance.receipt import (
     GROUP_REPLY,
-    RECEIPT_PROMPT,
     ReceiptRecorder,
     asks_to_record,
+    receipt_prompt,
     wants_receipt,
 )
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
@@ -204,7 +204,7 @@ class AIReplyUseCase:
         self._settings = settings or Settings()
         self._memory_store = memory_store if self._settings.ai_memory_enabled else None
         self._intent_classifier = intent_classifier
-        self._receipts = ReceiptRecorder(tool_executor) if tool_executor else None
+        self._receipts = ReceiptRecorder(tool_executor, ai_service) if tool_executor else None
 
     async def execute(
         self,
@@ -232,10 +232,11 @@ class AIReplyUseCase:
         # Foto struk: di grup diarahkan ke chat pribadi, dan balasan atas draf diproses tanpa LLM.
         receipts = self._receipts if tools_available else None
         reads_receipt = False
+        receipt_note: str | None = None
         if receipts is not None:
             answer: str | None = None
             if image is None:
-                answer = await receipts.answer(trigger_message, trigger_text, history_since)
+                answer, receipt_note = await receipts.answer(trigger_message, trigger_text, history_since)
             elif not trigger_message.chat_jid.is_group:
                 receipts.forget(trigger_message)
                 reads_receipt = wants_receipt(trigger_text)
@@ -372,7 +373,7 @@ class AIReplyUseCase:
 
         # Add the trigger message as the final "user" turn
         if reads_receipt:
-            display_trigger_text = RECEIPT_PROMPT
+            display_trigger_text = receipt_prompt(trigger_text)
         elif image is not None:
             display_trigger_text = trigger_text or AI_IMAGE_DEFAULT_PROMPT
         else:
@@ -427,6 +428,9 @@ class AIReplyUseCase:
         response.text = self._guard_unbacked_claims(
             trigger_text, response.text, recorder.succeeded if recorder else set(), chat_jid_str, policy.intent
         )
+
+        if receipt_note and response.text:
+            response.text = f"{response.text}\n\n{receipt_note}"
 
         # 5. Persist trigger and AI reply to the context cache
         # Bytes gambar tidak disimpan ke konteks; cukup penanda teks.
