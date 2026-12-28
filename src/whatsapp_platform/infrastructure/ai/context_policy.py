@@ -14,7 +14,7 @@ from whatsapp_platform.infrastructure.ai.constants import (
 )
 from whatsapp_platform.infrastructure.ai.memory_tools import MEMORY_TOOLS, wants_memory_tools
 from whatsapp_platform.infrastructure.ai.reminder_tools import REMINDER_TOOLS, wants_reminder_tools
-from whatsapp_platform.infrastructure.ai.tool_policy import select_tools
+from whatsapp_platform.infrastructure.ai.tool_policy import recording_tools, select_tools, wants_recording
 
 if TYPE_CHECKING:
     from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
@@ -57,6 +57,8 @@ class ContextPolicyManager:
         wants_reminder = reminders_enabled and tools_enabled and wants_reminder_tools(text)
         if wants_reminder:
             intent = "memory"  # intent obrolan yang memakai model ber-tool calling
+        # "ingetin bayar air besok, catat juga makan 50rb": dua permintaan, jadi kedua jenis tool.
+        records_too = wants_reminder and wants_recording(text)
 
         # Determine history limit from env settings
         if intent == "simple_chat":
@@ -71,9 +73,9 @@ class ContextPolicyManager:
         # Resolve system prompt
         if intent == "simple_chat":
             system_prompt = AI_SIMPLE_CHAT_SYSTEM_PROMPT
-        elif intent in ("chat", "memory"):
+        elif intent in ("chat", "memory") and not records_too:
             system_prompt = AI_SYSTEM_PROMPT
-        elif intent == "finance":
+        elif intent == "finance" or records_too:
             system_prompt = AI_FINANCE_GROUP_SYSTEM_PROMPT if is_group else AI_FINANCE_SYSTEM_PROMPT
         else:
             system_prompt = AI_SYSTEM_PROMPT
@@ -84,6 +86,8 @@ class ContextPolicyManager:
             tools = [*(tools or []), *MEMORY_TOOLS]
         if wants_reminder:
             tools = [*(tools or []), *REMINDER_TOOLS]
+        if records_too:
+            tools = [*(tools or []), *recording_tools()]
 
         return ContextPolicy(
             intent=intent,

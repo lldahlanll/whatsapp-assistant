@@ -49,7 +49,7 @@ from whatsapp_platform.infrastructure.ai.interfaces import (
     ImagePart,
     ProviderMessage,
 )
-from whatsapp_platform.infrastructure.ai.tool_policy import select_followup_tool_names
+from whatsapp_platform.infrastructure.ai.tool_policy import is_confirmation_reply, select_followup_tool_names
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.shared.utils.timezone import now_local
 
@@ -243,6 +243,7 @@ class AIReplyUseCase:
             if (
                 clean_trigger in confirmation_words
                 or len(clean_trigger.split()) <= 2
+                or is_confirmation_reply(clean_trigger)
                 or _CHOICE_REPLY.match(clean_trigger)
                 or _CORRECTION_REPLY.match(clean_trigger)
             ):
