@@ -101,7 +101,9 @@ FINANCE_TOOLS: list[ToolDefinition] = [
         name="finance_transfer",
         description=(
             "Memindahkan dana antar rekening milik pengguna, "
-            "contoh: transfer dari rekening BCA ke GoPay, dari Kas ke tabungan."
+            "contoh: transfer dari rekening BCA ke GoPay, dari Kas ke tabungan. "
+            "Tarik tunai = transfer dari rekening bank ke 'Kas'. "
+            "Transfer ke orang lain bukan ini, tetapi finance_add_expense."
         ),
         parameters=[
             ToolParameter(

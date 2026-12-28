@@ -31,15 +31,15 @@ def mock_repo() -> AsyncMock:
 
 
 @pytest.mark.asyncio
-async def test_ensure_defaults_does_not_create_cash_account(
+async def test_ensure_defaults_only_seeds_categories(
     mock_repo: AsyncMock, owner_jid: str
 ) -> None:
-    """Pastikan ensure_defaults hanya membuat kategori, bukan akun 'Kas'."""
+    """Kas bawaan dibuat saat rekening dibaca (lihat test_default_cash_account.py), bukan di sini."""
     svc = FinanceService(mock_repo)
     await svc.ensure_defaults(owner_jid)
 
-    # create_account di repo tidak boleh dipanggil saat ensure_defaults
     mock_repo.create_account.assert_not_called()
+    mock_repo.ensure_cash_account.assert_not_called()
     # create_category harus dipanggil untuk seeding kategori
     assert mock_repo.create_category.call_count > 0
 

@@ -123,7 +123,7 @@ async def test_reset_takes_snapshot_first_and_snapshot_is_restorable(env, empty_
     restore_dump(snapshots[0], empty_pg_url)
     count = "SELECT count(*) FROM finance_accounts WHERE owner_jid = :o"
     assert await run_sql(empty_pg_url, count, {"o": OWNER}) == 1
-    assert await svc.get_accounts(OWNER) == []
+    assert [(a.name, a.balance) for a in await svc.get_accounts(OWNER)] == [("Kas", 0)]  # hanya Kas bawaan
 
 
 async def test_reset_is_aborted_when_snapshot_fails(env) -> None:
@@ -143,7 +143,7 @@ async def test_reset_is_aborted_when_snapshot_fails(env) -> None:
     finally:
         await second_engine.dispose()
 
-    assert len(await svc.get_accounts(OWNER)) == 1
+    assert "BCA" in {a.name for a in await svc.get_accounts(OWNER)}
 
 
 # ── Soft delete ──────────────────────────────────────────────────────────────
@@ -253,7 +253,8 @@ async def test_opposite_transfers_do_not_deadlock(env) -> None:
     )
 
     assert [r for r in results if isinstance(r, Exception)] == []
-    assert {a.balance for a in await svc.get_accounts(OWNER)} == {Decimal("1000000")}
+    balances = {a.name: a.balance for a in await svc.get_accounts(OWNER)}
+    assert balances == {"BCA": Decimal("1000000"), "BRI": Decimal("1000000"), "Kas": 0}
 
 
 async def test_delete_uses_amount_from_concurrent_edit(env) -> None:

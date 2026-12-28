@@ -28,6 +28,9 @@ class InMemoryFinanceRepo:
     async def get_accounts(self, owner_jid: str) -> list[FinanceAccount]:
         return [a for a in self.accounts.get(owner_jid, []) if a.is_active]
 
+    async def ensure_cash_account(self, account: FinanceAccount, cash_names: frozenset[str]) -> None:
+        """Kas bawaan diuji di test_default_cash_account.py; di sini hanya rekening yang dibuat test."""
+
     async def get_account_by_id(self, account_id: str, owner_jid: str) -> FinanceAccount | None:
         for a in self.accounts.get(owner_jid, []):
             if a.id == account_id:

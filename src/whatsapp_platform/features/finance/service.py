@@ -106,6 +106,8 @@ class ReversalTransactionError(FinanceServiceError):
 
 
 # Kolom uang NUMERIC(18,2): nominal dibulatkan 2 desimal dan dibatasi agar saldo tidak melebihi kolom.
+DEFAULT_CASH_NAME = "Kas"
+CASH_NAMES = frozenset({"kas", "cash", "tunai", "kas tunai", "uang tunai", "uang cash", "duit cash"})
 MAX_AMOUNT = Decimal("1000000000000")  # 1 triliun
 _CENTS = Decimal("0.01")
 
@@ -209,6 +211,13 @@ class FinanceService:
     ) -> FinanceAccount:
         if len(name) > ACCOUNT_NAME_MAX_LEN:
             raise FinanceServiceError(f"Nama rekening maksimal {ACCOUNT_NAME_MAX_LEN} karakter.")
+        if name.strip().lower() in CASH_NAMES:
+            # "buat rekening kas saldo awal 300rb": isi Kas bawaan yang masih kosong, jangan buat Kas kedua.
+            for existing in await self._repo.get_accounts(owner_jid):
+                if existing.name.lower() in CASH_NAMES and existing.balance == 0:
+                    await self._repo.update_account_balance(existing.id, initial_balance)
+                    existing.balance = initial_balance
+                    return existing
         account = FinanceAccount(
             id=str(uuid.uuid4()),
             owner_jid=owner_jid,
@@ -221,8 +230,25 @@ class FinanceService:
         )
         return await self._repo.create_account(account)
 
+    async def _ensure_cash_account(self, owner_jid: str) -> None:
+        """Setiap user punya "Kas" bersaldo 0. Bila sudah dihapus user, tidak dibuat lagi."""
+        await self._repo.ensure_cash_account(
+            FinanceAccount(
+                id=str(uuid.uuid4()),
+                owner_jid=owner_jid,
+                name=DEFAULT_CASH_NAME,
+                account_type=AccountType.CASH,
+                currency="IDR",
+                balance=Decimal("0"),
+                is_active=True,
+                created_at=datetime.now(UTC),
+            ),
+            CASH_NAMES,
+        )
+
     async def get_accounts(self, owner_jid: str) -> list[FinanceAccount]:
         await self.ensure_defaults(owner_jid)
+        await self._ensure_cash_account(owner_jid)
         return await self._repo.get_accounts(owner_jid)
 
     async def get_categories(
@@ -273,8 +299,10 @@ class FinanceService:
                 "Belum ada rekening/dompet terdaftar. Silakan buat rekening terlebih dahulu "
                 "(contoh: 'buat rekening BCA saldo awal 1jt' atau '!finance rekening baru BCA bank 1jt')."
             )
-        if len(accounts) == 1:
-            return accounts[0]
+        # Kas yang masih kosong bukan pilihan yang perlu ditanyakan.
+        in_use = [a for a in accounts if a.account_type != AccountType.CASH or a.balance != 0] or accounts
+        if len(in_use) == 1:
+            return in_use[0]
 
         acc_names = ", ".join(f"'{a.name}'" for a in accounts)
         raise AccountRequiredError(
@@ -306,6 +334,8 @@ class FinanceService:
             a for a in accounts
             if word_match(name_lower, a.name.lower()) or word_match(a.name.lower(), name_lower)
         ]
+        if not matches and name_lower in CASH_NAMES:
+            matches = [a for a in accounts if a.account_type == AccountType.CASH]
         if len(matches) > 1:
             names = ", ".join(f"'{a.name}'" for a in matches)
             raise AccountRequiredError(

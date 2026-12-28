@@ -6,7 +6,7 @@ import re
 from typing import TYPE_CHECKING
 
 from whatsapp_platform.infrastructure.ai.amount_words import AMOUNT_WORDS
-from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN, is_spending_question
+from whatsapp_platform.infrastructure.ai.constants import BUDGET_TERMS, TRANSFER_VERB_PATTERN, is_cash_withdrawal, is_spending_question
 from whatsapp_platform.infrastructure.ai.tool_schema import ToolDefinition
 from whatsapp_platform.infrastructure.finance.tool_schema import FINANCE_TOOLS
 
@@ -89,6 +89,9 @@ def select_tools(
         if {"finance_update_transaction", "finance_delete_transaction"} & set(wanted):
             # Ubah/hapus butuh ID, jadi tool pencarinya harus ikut.
             wanted = list(dict.fromkeys([*wanted, *_EDIT_TOOL_NAMES]))
+        if "finance_transfer" in wanted and not is_cash_withdrawal(lower):
+            # "transfer ke ibu" ternyata pengeluaran: LLM harus bisa mencatatnya.
+            wanted = list(dict.fromkeys([*wanted, *_MUTATION_TOOL_NAMES]))
         chosen = [_FINANCE_TOOL_MAP[n] for n in wanted if n in _FINANCE_TOOL_MAP]
         return chosen or _select_finance_tools(lower)
 
@@ -202,6 +205,8 @@ def match_finance_tools(lower: str) -> list[ToolDefinition] | None:
             names = ["finance_delete_budget", "finance_list_budgets"]
         else:
             names = list(_EDIT_TOOL_NAMES)
+    elif is_cash_withdrawal(lower) and count_amounts(lower) == 1:
+        names = ["finance_transfer", "finance_get_accounts"]
     elif is_spending_question(lower) and not count_amounts(lower):
         names = ["finance_get_transactions", "finance_get_expense_summary", "finance_get_monthly_report"]
     elif is_history_query:

@@ -92,6 +92,7 @@ class World:
             accounts += [("GoPay", AccountType.EWALLET, 500_000), ("Kas", AccountType.CASH, 300_000)]
         for name, kind, balance in accounts:
             ids[name] = (await svc.create_account(owner, name, kind, Decimal(balance))).id
+        await svc.get_accounts(owner)  # Kas bawaan sudah ada sebelum percakapan dimulai.
         now = datetime.now(UTC)
         for desc, amount, account, days in (
             ("kopi", 12_000, "BCA", 2),
