@@ -25,6 +25,7 @@ from whatsapp_platform.features.finance.receipt import (
     asks_to_record,
     receipt_prompt,
     wants_receipt,
+    written_amounts,
 )
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
 from whatsapp_platform.infrastructure.ai.claim_guard import (
@@ -36,6 +37,7 @@ from whatsapp_platform.infrastructure.ai.claim_guard import (
     UNBACKED_REMINDER_REPLY,
     UNBACKED_SAVE_REPLY,
     UNBACKED_UPDATE_REPLY,
+    asks_to_confirm_delete,
     is_delete_claim,
     is_save_claim,
     is_unbacked_finance_action_claim,
@@ -50,6 +52,7 @@ from whatsapp_platform.infrastructure.ai.constants import (
     classify_intent,
 )
 from whatsapp_platform.infrastructure.ai.context_policy import ContextPolicyManager
+from whatsapp_platform.infrastructure.ai.finance_fast_path import try_finance_mutation_fast_path
 from whatsapp_platform.infrastructure.ai.intent_classifier import needs_llm_classification
 from whatsapp_platform.infrastructure.ai.interfaces import (
     AIResponse,
@@ -105,21 +108,27 @@ def _current_date_note() -> str:
 
 
 class _ToolRunRecorder:
-    """Membungkus executor untuk satu giliran: mencatat tool yang sukses dijalankan."""
+    """Membungkus executor untuk satu giliran: mencatat tool yang dipanggil, yang sukses, dan transaksi yang dicari."""
 
     def __init__(self, inner: Any) -> None:
         self._inner = inner
+        self.called: set[str] = set()
         self.succeeded: set[str] = set()
+        self.found: list[dict[str, Any]] = []  # hasil pencarian transaksi terakhir
 
     @property
     def is_enabled(self) -> bool:
         return bool(getattr(self._inner, "is_enabled", True))
 
     async def execute(self, tool_name: str, *args: Any, **kwargs: Any) -> str:
+        self.called.add(tool_name)
         result = await self._inner.execute(tool_name, *args, **kwargs)
         try:
-            if json.loads(result).get("status") == "success":
+            data = json.loads(result)
+            if data.get("status") == "success":
                 self.succeeded.add(tool_name)
+            if tool_name == "finance_get_transaction_detail":
+                self.found = data.get("transactions") or []
         except (TypeError, ValueError, AttributeError):
             pass
         return result
@@ -425,6 +434,11 @@ class AIReplyUseCase:
             if draft_reply is not None:
                 return await self._reply_without_llm(chat_jid_str, sender_label, trigger_text, image, draft_reply)
 
+        if recorder is not None and (question := await self._official_delete_question(
+            recorder, response.text, trigger_message, trigger_text
+        )):
+            response.text = question
+
         response.text = self._guard_unbacked_claims(
             trigger_text, response.text, recorder.succeeded if recorder else set(), chat_jid_str, policy.intent
         )
@@ -446,6 +460,34 @@ class AIReplyUseCase:
 
         return response
 
+    async def _official_delete_question(
+        self, recorder: _ToolRunRecorder, reply: str, trigger_message: Message, trigger_text: str
+    ) -> str | None:
+        """Ganti pertanyaan "yakin mau hapus?" karangan LLM dengan konfirmasi resmi dari tool hapus.
+
+        Tanpa itu server tidak tahu ada yang ditanyakan, sehingga "ya" dari user memunculkan pertanyaan kedua.
+        Tidak ada yang terhapus di sini: tool dipanggil tanpa confirm.
+        """
+        if "finance_delete_transaction" in recorder.called or not asks_to_confirm_delete(reply):
+            return None
+        found = recorder.found
+        if len(found) > 1:
+            amounts = written_amounts(reply.replace("*", ""))
+            found = [t for t in found if t["amount"] in amounts]
+        if len(found) != 1:
+            return None
+        result = await recorder.execute(
+            tool_name="finance_delete_transaction",
+            arguments={"transaction_id": found[0]["transaction_id"]},
+            user_jid=trigger_message.sender_jid,
+            chat_jid=trigger_message.chat_jid,
+            message_id=trigger_message.id,
+            user_text=trigger_text,
+        )
+        if json.loads(result).get("status") != "need_confirmation":
+            return None
+        logger.info("Replaced the model's own delete question", chat=str(trigger_message.chat_jid))
+        return try_finance_mutation_fast_path("finance_delete_transaction", result)
 
     async def _reply_without_llm(
         self, chat_jid_str: str, sender_label: str, text: str, image: ImagePart | None, reply: str

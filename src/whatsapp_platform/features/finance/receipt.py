@@ -137,7 +137,8 @@ class _Reply:
     merchant: str | None = None
 
 
-def _amounts(text: str) -> list[int]:
+def written_amounts(text: str) -> list[int]:
+    """Semua nominal yang tertulis di teks, dalam rupiah."""
     found = (_total(parse_amount_from_text(a)) for a in _AMOUNT.findall(text))
     return [a for a in found if a is not None and a >= 100]
 
@@ -148,7 +149,7 @@ def _read_reply(text: str, accounts: list[dict[str, Any]]) -> _Reply | None:
     has_day, day, rest = find_spoken_date(rest, now_local().date())
     if has_day:
         rest = _BARE_YEAR.sub(" ", rest)  # "bukan 2017 tapi 20 november 2026": 2017 bukan nominal
-    amounts = _amounts(rest)
+    amounts = written_amounts(rest)
     words = set(re.findall(r"\w+", _AMOUNT.sub(" ", rest).lower()))
     unknown = words - _YES - _NO - _CHANGE - _FILLER
     if unknown:
@@ -181,7 +182,7 @@ def _checked_reply(data: dict[str, Any], text: str, accounts: list[dict[str, Any
     return _Reply(
         cancels=data.get("cancel") is True,
         show_first=True,
-        total=total if total in _amounts(number_words_to_digits(text)) else None,
+        total=total if total in written_amounts(number_words_to_digits(text)) else None,
         day=_day(data.get("date")),
         account=names.get(account.lower()) if isinstance(account, str) else None,
         category=data.get("category") if data.get("category") in _CATEGORIES else None,

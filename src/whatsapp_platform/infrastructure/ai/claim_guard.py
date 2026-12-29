@@ -97,6 +97,20 @@ def is_delete_claim(reply: str | None) -> bool:
     )
 
 
+# Pertanyaan konfirmasi hapus transaksi yang dikarang LLM; server tidak tahu, jadi "ya" sesudahnya tidak berlaku.
+_DELETE_QUESTION = re.compile(r"(?i)\b(?:yakin|konfirmasi)\b")
+_DELETE_WORD = re.compile(r"(?i)\b(?:meng|di)?hapus(?:nya)?\b")
+_DELETE_OTHER = re.compile(
+    r"(?i)\b(?:meng)?hapus\s+(?:rekening|akun|dompet|budget|anggaran|kategori|pengingat|semua|seluruh|data)\b"
+)
+
+
+def asks_to_confirm_delete(reply: str | None) -> bool:
+    """True bila balasan meminta user mengonfirmasi penghapusan transaksi."""
+    text = (reply or "").replace("*", "")
+    return bool(_DELETE_QUESTION.search(text) and _DELETE_WORD.search(text) and not _DELETE_OTHER.search(text))
+
+
 # ── Pencatatan ────────────────────────────────────────────────────────────────
 # "Catatan tersimpan: parkir" tanpa satu tool pun yang sukses.
 
