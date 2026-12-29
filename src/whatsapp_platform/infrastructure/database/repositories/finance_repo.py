@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -13,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import case, func, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -169,6 +170,25 @@ async def _lock_owner(session: AsyncSession, owner_jid: str) -> None:
     penulis lain. Tanpa ini transfer berlawanan bisa deadlock, dan hapus/reset bisa memakai data basi.
     """
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(owner_jid, 0))))
+
+
+def _description_matches(keyword: str) -> ColumnElement[bool]:
+    """Setiap kata harus ada di catatan, urutannya bebas: "customer gopay" menemukan "GO-PAY Customer".
+
+    Tanda baca dan spasi di antara huruf hanya diabaikan bila katanya cocok dari awal kata, jadi "kopi"
+    tidak menemukan "Toko Pinang".
+    """
+    description = FinanceTransactionModel.description
+    words = re.findall(r"[^\W_]+", keyword)
+    if not words:
+        return description.icontains(keyword, autoescape=True)
+    return and_(*(
+        or_(
+            description.icontains(word, autoescape=True),
+            description.regexp_match(r"\m" + "[^[:alnum:]]*".join(word), flags="i"),
+        )
+        for word in words
+    ))
 
 
 class SQLAlchemyFinanceRepository(IFinanceRepository):
@@ -686,7 +706,7 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
             if date_to:
                 q = q.where(FinanceTransactionModel.transaction_date <= date_to)
             if keyword:
-                q = q.where(FinanceTransactionModel.description.icontains(keyword, autoescape=True))
+                q = q.where(_description_matches(keyword))
             q = q.order_by(FinanceTransactionModel.transaction_date.desc()).limit(limit)
 
             result = await session.execute(q)
@@ -728,11 +748,10 @@ class SQLAlchemyFinanceRepository(IFinanceRepository):
                 FinanceTransactionModel.reversal_of_id.is_(None),
             )
             if keyword:
-                pattern = f"%{keyword}%"
                 q = q.where(
                     or_(
-                        FinanceTransactionModel.description.ilike(pattern),
-                        FinanceTransactionModel.human_tx_id.ilike(pattern),
+                        _description_matches(keyword),
+                        FinanceTransactionModel.human_tx_id.icontains(keyword, autoescape=True),
                     )
                 )
             if date:
