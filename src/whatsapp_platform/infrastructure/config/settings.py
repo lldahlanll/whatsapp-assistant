@@ -191,6 +191,12 @@ class Settings(BaseSettings):
     scheduler_poll_seconds: float = Field(
         default=20.0, ge=5.0, le=300.0, description="Interval (detik) pengecekan jadwal jatuh tempo"
     )
+    agent_enabled: bool = Field(default=False, description="Riset web lewat Hermes (!agent)")
+    agent_base_url: str = Field(default="http://hermes:8642", description="Alamat API Hermes")
+    agent_api_key: str = Field(default="", description="Sama dengan API_SERVER_KEY di .env.hermes")
+    agent_timeout_minutes: float = Field(
+        default=10.0, ge=1.0, le=60.0, description="Batas waktu satu tugas riset (menit)"
+    )
     ai_voice_enabled: bool = Field(
         default=True,
         description="Transkripsi voice note (Groq Whisper) lalu diproses seperti pesan teks",
@@ -208,6 +214,10 @@ class Settings(BaseSettings):
     ai_transcription_language: str = Field(
         default="id", description="Kode bahasa ISO-639-1 untuk transkripsi (kosong = deteksi otomatis)"
     )
+
+    @property
+    def agent_ready(self) -> bool:
+        return self.agent_enabled and bool(self.agent_api_key)
 
     @field_validator(
         "gemini_api_keys",

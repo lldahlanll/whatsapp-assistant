@@ -251,6 +251,19 @@ COMMAND_PREFIX="!"
 
 ---
 
+## 🔎 Riset Web (`!agent`)
+
+| Variabel | Bawaan | Keterangan |
+|---|---|---|
+| `AGENT_ENABLED` | `false` | Menyalakan `!agent`. Jika dimatikan, tugas yang tersisa menunggu |
+| `AGENT_BASE_URL` | `http://hermes:8642` | Alamat Hermes |
+| `AGENT_API_KEY` | kosong | Wajib jika aktif; sama dengan `API_SERVER_KEY` di `.env.hermes` |
+| `AGENT_TIMEOUT_MINUTES` | `10` | Batas waktu satu tugas |
+
+Langkah pemasangan ada di [DEPLOY.md](../DEPLOY.md#10-riset-web-dengan-hermes).
+
+---
+
 ## ⚠️ Tips Keamanan
 
 1. **Jangan pernah** commit file `.env`, `.env.docker`, atau `.env.postgres` ke Git

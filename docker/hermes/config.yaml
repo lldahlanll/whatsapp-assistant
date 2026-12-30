@@ -1,0 +1,32 @@
+# Pengaturan Hermes untuk `!agent` (riset web). Disalin ke volume data setiap container menyala, jadi ubah di sini
+# lalu jalankan ulang container-nya. Rahasia ada di .env.hermes.
+model:
+  provider: custom
+  default: model-hermes
+  # Nama container 9router di jaringan hermes-net: langsung, tanpa lewat port host.
+  base_url: http://9router:20128/v1
+  api_key: ${NINEROUTER_API_KEY}
+
+# WAJIB ADA. Tanpa baris ini Hermes memberi API akses terminal, file, eksekusi kode, dan browser.
+# Bot juga menolak bekerja jika yang aktif bukan persis `web`.
+platform_toolsets:
+  api_server: [web, no_mcp]
+
+web:
+  backend: exa # bisa mencari dan membaca halaman; EXA_API_KEY opsional
+
+# Tiap tugas berdiri sendiri.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+
+agent:
+  max_turns: 30
+  reasoning_effort: low
+
+gateway:
+  api_server:
+    max_concurrent_runs: 1
+
+updates:
+  check: false

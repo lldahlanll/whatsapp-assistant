@@ -29,6 +29,7 @@ coverage.xml
 .env.postgres
 .env.finance-api
 .env.finance-api.mati
+.env.hermes
 .env.backup
 .env.*.local
 *.secret

@@ -76,6 +76,12 @@ class CommandsFeature(IFeatureModule):
             router.register(ReminderCommandHandler(scheduler_service, "pengingat"))
             router.register(ReminderCommandHandler(scheduler_service, "reminder"))
 
+        if settings.agent_ready:
+            from whatsapp_platform.features.agent.service import AgentService
+            from whatsapp_platform.features.commands.handlers.agent import AgentCommandHandler
+
+            router.register(AgentCommandHandler(container.resolve(AgentService), settings.ai_admin_jids))
+
         gateway.subscribe_event(MessageReceived, router.on_message_received)
 
     async def shutdown(self) -> None:

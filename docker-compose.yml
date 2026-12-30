@@ -41,6 +41,7 @@ services:
       start_period: 120s
     networks:
       - wa_net
+      - agent_net
 
   postgres:
     image: postgres:17
@@ -100,7 +101,46 @@ services:
       - wa_net
       - shared_network
 
+  # Hermes Agent khusus riset web untuk `!agent`. Hanya aktif dengan `--profile agent`; langkahnya di DEPLOY.md.
+  # Sengaja tanpa folder proyek, socket Docker, `ports`, dan wa_net: agent ini membaca halaman web yang tidak
+  # tepercaya, jadi tidak boleh bisa menjangkau file server atau database.
+  hermes:
+    # Dikunci ke versi yang sudah diuji (v0.21.5).
+    image: nousresearch/hermes-agent@sha256:d4da4a40cd7a28aba983775d9fd31d94cbf153eeb0cb9e844d6d0f612b7c24db
+    container_name: hermes
+    profiles: ["agent"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - "install -m 666 /config.yaml /opt/data/config.yaml && exec /opt/hermes/docker/entrypoint-dispatch.sh gateway run"
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    env_file:
+      - .env.hermes
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: "0.0.0.0"
+    volumes:
+      - ./docker/hermes/config.yaml:/config.yaml:ro
+      - hermes_data:/opt/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:8642/health"]
+      interval: 60s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+    networks:
+      - agent_net
+      - hermes-net
+
 volumes:
+  hermes_data:
   app_storage:
   postgres_data:
   app_logs:
@@ -108,6 +148,12 @@ volumes:
 networks:
   wa_net:
     driver: bridge
+  # Hanya bot dan Hermes.
+  agent_net:
+    driver: bridge
+  # Jaringan milik 9router. Hanya dibutuhkan hermes.
+  hermes-net:
+    external: true
   # Jaringan milik reverse proxy (Nginx Proxy Manager). Hanya dibutuhkan finance-api.
   shared_network:
     external: true

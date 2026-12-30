@@ -516,6 +516,43 @@ mv .env.finance-api .env.finance-api.mati   # supaya deploy.sh tidak menyalakann
 
 ---
 
+## 10. Riset Web dengan Hermes
+
+Opsional. Container `hermes` mengerjakan perintah `!agent`: mencari dan membaca halaman web, lalu bot mengirim hasilnya.
+Container ini sengaja tidak punya akses ke folder proyek, database, atau port server. Butuh sekitar 400 MB RAM dan
+9router di jaringan Docker `hermes-net` (`docker network create hermes-net` jika belum ada).
+
+**1. Siapkan pengaturan**
+
+```bash
+cp .env.hermes.example .env.hermes && chmod 600 .env.hermes
+openssl rand -hex 32        # isi ke API_SERVER_KEY
+nano .env.hermes            # isi juga NINEROUTER_API_KEY
+```
+
+Di `.env.docker` tambahkan `AGENT_ENABLED=true` dan `AGENT_API_KEY` dengan nilai yang sama seperti `API_SERVER_KEY`.
+
+**2. Nyalakan**
+
+```bash
+docker compose --profile agent up -d --no-deps --wait hermes
+docker compose up -d --no-deps app
+```
+
+**3. Periksa.** Kirim `!agent siapa presiden pertama Indonesia` ke bot dari nomor admin.
+
+| Gejala | Penyebab |
+|---|---|
+| Bot diam | `AGENT_ENABLED` atau `AGENT_API_KEY` kosong, atau `!agent` belum terdaftar. Lihat `docker logs whatsapp-platform` |
+| "belum diatur dengan benar" | Kunci berbeda, atau Hermes mengaktifkan alat selain `web`; bot sengaja menolak |
+| "tidak bisa dihubungi" | Container `hermes` mati: `docker ps`, `docker logs hermes` |
+
+Model, penyedia pencarian, dan batas langkah ada di `docker/hermes/config.yaml`; setelah mengubahnya jalankan
+`docker compose --profile agent up -d --no-deps --force-recreate hermes`. Pencarian memakai Exa versi gratis yang
+dibatasi; jika sering gagal, isi `EXA_API_KEY` di `.env.hermes`.
+
+---
+
 ## ⚠️ Keamanan — Wajib Diperhatikan
 
 > **JANGAN PERNAH** commit file `.env`, `.env.docker`, `.env.postgres`, atau `.env.finance-api` ke Git.  

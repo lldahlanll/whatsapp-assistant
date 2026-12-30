@@ -14,6 +14,7 @@ from whatsapp_platform.application.interfaces.event_bus import IEventBus
 from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
 from whatsapp_platform.application.services.feature_registry import FeatureRegistry
 from whatsapp_platform.container import Container
+from whatsapp_platform.features.agent import AgentFeature
 from whatsapp_platform.features.ai import AIFeature
 from whatsapp_platform.features.commands import CommandsFeature
 from whatsapp_platform.features.messaging import MessagingFeature
@@ -99,6 +100,7 @@ class Application:
         feature_registry.register(CommandsFeature())
         feature_registry.register(AIFeature())
         feature_registry.register(SchedulerFeature())
+        feature_registry.register(AgentFeature())
 
         # Dibuat sebelum fitur diinisialisasi: SessionFeature langsung connect, dan event QR
         # pertama harus sudah terpantau agar menunggu scan QR tidak dianggap koneksi mati.
