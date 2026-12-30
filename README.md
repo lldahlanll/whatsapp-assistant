@@ -44,6 +44,11 @@ Platform **WhatsApp Assistant** production-grade berbasis **Python 3.12+** dan *
 - **Command shortcut** — `!pengingat` (daftar), `!pengingat 08:00 harian minum obat`, `!pengingat hapus 2`
 - Batas 30 jadwal aktif per pengguna; nonaktifkan dengan `SCHEDULER_ENABLED=false`
 
+### 🔎 Riset Web (`!agent`)
+- _"!agent bandingkan 3 VPS murah di Indonesia"_: dikerjakan [Hermes Agent](https://github.com/NousResearch/hermes-agent) di latar belakang, hasil dan sumbernya menyusul. Chat tetap bisa dipakai selama menunggu
+- `!agent status`, `!agent batal 12`, `!agent hasil 12`
+- Khusus nomor di `AI_ADMIN_JIDS`, di chat pribadi. Opsional; langkahnya di [DEPLOY.md](DEPLOY.md#10-riset-web-dengan-hermes)
+
 ### 💰 Kategori Kustom Keuangan
 - Tambah kategori pemasukan/pengeluaran sendiri lalu pasang budget-nya: _"tambah kategori pengeluaran Kopi"_, `!finance kategori tambah keluar Kopi`
 

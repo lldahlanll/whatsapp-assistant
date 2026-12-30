@@ -283,6 +283,32 @@ class ScheduledTaskModel(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(UTC))
 
 
+class AgentJobModel(Base):
+    """Tugas riset web `!agent` yang dikerjakan Hermes."""
+
+    __tablename__ = "agent_jobs"
+    __table_args__ = (
+        Index("ix_agent_jobs_status", "status", "created_at"),
+        UniqueConstraint("owner_jid", "short_id", name="uq_agent_jobs_owner_short_id"),
+    )
+
+    id: Mapped[str] = mapped_column(SafeString(36), primary_key=True)
+    owner_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    chat_jid: Mapped[str] = mapped_column(SafeString(100), nullable=False)
+    short_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    question: Mapped[str] = mapped_column(SafeText, nullable=False)
+    # queued | running | done | failed | cancelled
+    status: Mapped[str] = mapped_column(SafeString(20), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(SafeString(100), nullable=True)
+    result: Mapped[str | None] = mapped_column(SafeText, nullable=True)
+    error: Mapped[str | None] = mapped_column(SafeText, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    send_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class AIChatConfigModel(Base):
     """Pengaturan AI per chat (!ai on/off/model/reset)."""
 

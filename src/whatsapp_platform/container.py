@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -294,6 +295,28 @@ class Container(IContainer):
             )
 
         self.register(CompositeToolExecutor, composite_executor)
+
+        # Riset web lewat Hermes (!agent)
+        if self.settings.agent_ready:
+            from whatsapp_platform.features.agent.service import AgentService
+            from whatsapp_platform.infrastructure.agent.hermes_client import HermesClient
+            from whatsapp_platform.infrastructure.database.repositories.agent_job_repo import (
+                SQLAlchemyAgentJobRepository,
+            )
+
+            async def _send_agent_result(chat_jid: str, text: str, stored_text: str) -> None:
+                await send_msg_uc.execute(chat_jid, text, stored_text=stored_text)
+
+            self.register(
+                AgentService,
+                AgentService(
+                    repo=SQLAlchemyAgentJobRepository(session_factory),
+                    hermes=HermesClient(self._http_client, self.settings.agent_base_url, self.settings.agent_api_key),
+                    send=_send_agent_result,
+                    is_connected=gateway.is_connected,
+                    timeout=timedelta(minutes=self.settings.agent_timeout_minutes),
+                ),
+            )
 
         from whatsapp_platform.infrastructure.ai.intent_classifier import LLMIntentClassifier
 

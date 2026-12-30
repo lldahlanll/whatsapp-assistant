@@ -51,6 +51,7 @@ POSTGRES_ONLY_TABLES = frozenset(
         "finance_api_login_state",
         "finance_api_authenticator",
         "finance_api_pairings",
+        "agent_jobs",
     }
 )
 _CENT = Decimal("0.01")

@@ -7,6 +7,7 @@ import structlog
 from whatsapp_platform.domain.entities.message import Message
 from whatsapp_platform.features.ai.config_store import AIChatConfigStore
 from whatsapp_platform.features.ai.memory_store import MemoryRejectedError, UserMemoryStore
+from whatsapp_platform.features.commands.admin import is_bot_admin
 from whatsapp_platform.features.commands.base import BaseCommandHandler
 from whatsapp_platform.features.commands.context import CommandContext
 from whatsapp_platform.infrastructure.ai.ai_service import AIService
@@ -54,12 +55,7 @@ class AIChatCommandHandler(BaseCommandHandler):
             logger.warning("AI_ADMIN_JIDS kosong: tidak ada yang bisa menjalankan !ai on/off/reset/model/stats")
 
     def _is_admin(self, msg: Message) -> bool:
-        """Admin = pengirim yang terdaftar di AI_ADMIN_JIDS (nomor atau JID lengkap).
-
-        Pesan dari nomor bot sendiri tidak pernah sampai ke sini (router mengabaikan is_from_me).
-        """
-        sender = msg.sender_jid
-        return str(sender) in self._admin_jids or sender.user in self._admin_jids
+        return is_bot_admin(msg, self._admin_jids)
 
     @property
     def command_name(self) -> str:
