@@ -394,6 +394,15 @@ class TestNeonizeGatewayTypingPresence:
         assert _presence_calls(mock_client)[-2:] == ["paused", "offline"]
 
     @pytest.mark.asyncio
+    async def test_repeated_typing_signal_counts_as_one_chat(self, gateway, mock_client):
+        jid = JID(user="628111", server="s.whatsapp.net")
+        await gateway.send_chat_presence(jid, True)
+        await gateway.send_chat_presence(jid, True)
+        await gateway.send_chat_presence(jid, False)
+
+        assert _presence_calls(mock_client) == ["online", "composing", "composing", "paused", "offline"]
+
+    @pytest.mark.asyncio
     async def test_typing_still_sent_when_going_online_fails(self, gateway, mock_client):
         mock_client.send_presence = MagicMock(side_effect=RuntimeError("no pushname"))
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 
 import structlog
@@ -55,6 +56,8 @@ _INSTRUCTIONS = (
 
 # (chat_jid, teks, teks untuk riwayat)
 SendFn = Callable[[str, str, str], Awaitable[object]]
+# chat_jid -> status mengetik yang menyala selama context-nya terbuka
+TypingFn = Callable[[str], AbstractAsyncContextManager[None]]
 
 
 class AgentJobError(Exception):
@@ -73,6 +76,7 @@ class AgentService:
         hermes: HermesClient,
         send: SendFn,
         is_connected: Callable[[], Awaitable[bool]],
+        typing: TypingFn,
         timeout: timedelta = timedelta(minutes=10),
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -80,6 +84,9 @@ class AgentService:
         self._hermes = hermes
         self._send = send
         self._is_connected = is_connected
+        self._typing = typing
+        self._typing_job_id: str | None = None
+        self._typing_context: AbstractAsyncContextManager[None] | None = None
         self._timeout = timeout
         self._clock = clock or (lambda: datetime.now(UTC))
         self._unreachable_since: datetime | None = None
@@ -133,11 +140,30 @@ class AgentService:
         """Satu putaran: majukan tugas terdepan, lalu kirim hasil. Mengembalikan jeda sampai putaran berikutnya."""
         delay = POLL_IDLE
         job = await self._repo.get_current()
+        await self._show_typing(job)
         if job is not None:
             delay = await self._advance(job)
+            if job.status not in OPEN_STATUSES:
+                await self.stop_typing()  # sebelum hasilnya dikirim
         if not await self._deliver_pending():
             delay = min(delay, POLL_RETRY)
         return delay
+
+    async def _show_typing(self, job: AgentJob | None) -> None:
+        """Samakan status mengetik dengan tugas yang sedang berjalan."""
+        running = job if job is not None and job.status == AgentJobStatus.RUNNING else None
+        if self._typing_job_id == (running.id if running else None):
+            return
+        await self.stop_typing()
+        if running:
+            context = self._typing(running.chat_jid)
+            await context.__aenter__()
+            self._typing_job_id, self._typing_context = running.id, context
+
+    async def stop_typing(self) -> None:
+        context, self._typing_job_id, self._typing_context = self._typing_context, None, None
+        if context:
+            await context.__aexit__(None, None, None)
 
     async def _advance(self, job: AgentJob) -> float:
         try:

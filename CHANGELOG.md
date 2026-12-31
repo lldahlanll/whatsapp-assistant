@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Riset web `!agent`:** pertanyaan dikerjakan Hermes Agent di container terisolasi yang hanya punya alat web, lalu
   hasil dan sumbernya dikirim ke chat. Khusus admin, chat pribadi. Opsional; langkahnya di DEPLOY.md bagian 10.
+  Selama riset berjalan, chat menampilkan "sedang mengetik...".
 - **API keuangan hanya-baca** untuk aplikasi HP (`whatsapp-finance-api`): container terpisah dengan akun database yang
   hanya bisa membaca tabel finance dan token sendiri. Opsional; langkahnya di DEPLOY.md bagian 9.
 - `GET /v1/summary` memuat `income_categories`: pemasukan per kategori untuk bulan yang diminta, berbentuk sama dengan
@@ -31,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   setelahnya `!cashflow` langsung memberi kode pemasangan. Langkahnya di DEPLOY.md bagian 9.
 
 ### Changed
+- Status mengetik diperbarui tiap 10 detik, jadi tidak hilang saat balasan AI membutuhkan waktu lama.
 - Aplikasi HP berganti nama menjadi **Fluxa**. Balasan `!cashflow` kini menulis "Kode pemasangan Fluxa", dan
   authenticator yang baru dipasang tercatat sebagai *Fluxa* di Google Authenticator. Authenticator lama tetap bekerja
   dengan nama Cashflow; perintah `!cashflow` tidak berubah.

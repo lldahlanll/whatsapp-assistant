@@ -79,8 +79,8 @@ class NeonizeGateway(IMessagingGateway):
         self._connect_lock = asyncio.Lock()
         # True jika klien yang masih hidup tidak akan tersambung lagi sendiri (logout/disconnect).
         self._client_stale = False
-        # Jumlah chat yang sedang menampilkan "mengetik"; bot online selama nilainya > 0.
-        self._typing_chats = 0
+        # Chat yang sedang menampilkan "mengetik"; bot online selama ada isinya.
+        self._typing_chats: set[str] = set()
 
         self._register_neonize_event_handlers()
 
@@ -354,14 +354,14 @@ class NeonizeGateway(IMessagingGateway):
         """
         target_jid = build_jid(to.user, to.server)
         if composing:
-            self._typing_chats += 1
-            go_online = self._typing_chats == 1
+            go_online = not self._typing_chats
+            self._typing_chats.add(str(to))
             go_offline = False
             state = ChatPresence.CHAT_PRESENCE_COMPOSING
         else:
             go_online = False
-            go_offline = self._typing_chats == 1
-            self._typing_chats = max(0, self._typing_chats - 1)
+            go_offline = self._typing_chats == {str(to)}
+            self._typing_chats.discard(str(to))
             state = ChatPresence.CHAT_PRESENCE_PAUSED
 
         def send() -> None:
