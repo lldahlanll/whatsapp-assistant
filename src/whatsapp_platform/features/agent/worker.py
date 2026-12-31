@@ -28,6 +28,7 @@ class AgentWorker:
             with suppress(asyncio.CancelledError):
                 await self._task
         self._task = None
+        await self._service.stop_typing()
 
     async def _loop(self) -> None:
         wake = self._service.wake

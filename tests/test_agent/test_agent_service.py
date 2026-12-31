@@ -1,6 +1,7 @@
 """Siklus hidup tugas `!agent` dengan PostgreSQL sungguhan dan Hermes tiruan."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -75,6 +76,7 @@ class World:
         self.hermes = FakeHermes()
         self.sent: list[tuple[str, str, str]] = []
         self.connected = True
+        self.events: list[str] = []  # urutan status mengetik dan pengiriman
         self.send_error: Exception | None = None
         self.repo = SQLAlchemyAgentJobRepository(session_factory)
         self.service = self.new_service()
@@ -84,11 +86,18 @@ class World:
             if self.send_error:
                 raise self.send_error
             self.sent.append((chat, text, stored))
+            self.events.append("send")
 
         async def is_connected() -> bool:
             return self.connected
 
-        return AgentService(self.repo, self.hermes, send, is_connected, clock=lambda: self.now)
+        @asynccontextmanager
+        async def typing(chat: str):
+            self.events.append(f"on {chat}")
+            yield
+            self.events.append("off")
+
+        return AgentService(self.repo, self.hermes, send, is_connected, typing=typing, clock=lambda: self.now)
 
     async def ask(self, question: str = "harga VPS", owner: str = OWNER):
         self.now += timedelta(seconds=1)
@@ -363,3 +372,43 @@ async def test_worker_wakes_immediately_for_new_job(world: World) -> None:
                 await asyncio.sleep(0.02)
     finally:
         await worker.stop()
+
+
+async def test_typing_shows_while_running_and_stops_before_the_result(world: World) -> None:
+    await world.ask()
+    await world.service.step()  # masih antre saat putaran ini dimulai
+    assert world.events == []
+    await world.service.step()
+    await world.service.step()
+    assert world.events == [f"on {OWNER}"]
+    world.hermes.run = HermesRun("completed", "ok")
+    await world.service.step()
+    assert world.events == [f"on {OWNER}", "off", "send"]
+
+
+async def test_typing_stops_when_cancelled(world: World) -> None:
+    await world.ask()
+    await world.service.step()
+    await world.service.step()
+    await world.service.cancel(OWNER, 1)
+    await world.service.step()
+    assert world.events == [f"on {OWNER}", "off"]
+
+
+async def test_typing_moves_to_the_next_job(world: World) -> None:
+    await world.ask()
+    await world.ask(owner=OTHER)
+    await world.service.step()
+    await world.service.step()
+    await world.service.cancel(OWNER, 1)
+    await world.service.step()
+    await world.service.step()
+    assert world.events == [f"on {OWNER}", "off", f"on {OTHER}"]
+
+
+async def test_typing_stops_when_the_worker_stops(world: World) -> None:
+    await world.ask()
+    await world.service.step()
+    await world.service.step()
+    await AgentWorker(world.service).stop()
+    assert world.events == [f"on {OWNER}", "off"]

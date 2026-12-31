@@ -14,6 +14,7 @@ from whatsapp_platform.application.interfaces.event_bus import IEventBus
 from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
 from whatsapp_platform.application.services.event_bus import InMemoryEventBus
 from whatsapp_platform.application.services.feature_registry import FeatureRegistry
+from whatsapp_platform.application.services.typing_indicator import TypingIndicator
 from whatsapp_platform.application.use_cases.get_conversation import (
     GetConversationHistoryUseCase,
 )
@@ -30,6 +31,7 @@ from whatsapp_platform.domain.repositories.conversation_repository import (
 )
 from whatsapp_platform.domain.repositories.message_repository import IMessageRepository
 from whatsapp_platform.domain.repositories.session_repository import ISessionRepository
+from whatsapp_platform.domain.value_objects.jid import JID
 from whatsapp_platform.infrastructure.ai.ai_store import AIStore
 from whatsapp_platform.infrastructure.config.settings import Settings
 from whatsapp_platform.infrastructure.database.base import (
@@ -314,6 +316,7 @@ class Container(IContainer):
                     hermes=HermesClient(self._http_client, self.settings.agent_base_url, self.settings.agent_api_key),
                     send=_send_agent_result,
                     is_connected=gateway.is_connected,
+                    typing=lambda chat_jid: TypingIndicator(gateway, JID.parse(chat_jid)),
                     timeout=timedelta(minutes=self.settings.agent_timeout_minutes),
                 ),
             )

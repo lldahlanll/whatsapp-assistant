@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from whatsapp_platform.application.services.typing_indicator import TypingIndicator
 from whatsapp_platform.application.use_cases.ai_reply import AIReplyUseCase
 from whatsapp_platform.application.use_cases.send_message import SendMessageUseCase
 from whatsapp_platform.domain.entities.message import Message, MessageDirection
@@ -44,7 +45,6 @@ from whatsapp_platform.infrastructure.config.settings import Settings
 if TYPE_CHECKING:
     from whatsapp_platform.application.interfaces.messaging_gateway import IMessagingGateway
     from whatsapp_platform.domain.repositories.message_repository import IMessageRepository
-    from whatsapp_platform.domain.value_objects.jid import JID
     from whatsapp_platform.infrastructure.ai.transcriber import GroqWhisperTranscriber
 
 logger = structlog.get_logger()
@@ -274,11 +274,10 @@ class AIMessageHandler:
             return
 
         try:
-            # 1. Typing ON indicator
-            await self._set_typing(msg.chat_jid, composing=True)
-            typing_started = time.monotonic()
+            # 1. Status mengetik menyala selama blok ini, dan selalu dimatikan di akhirnya
+            async with TypingIndicator(self._gateway, msg.chat_jid):
+                typing_started = time.monotonic()
 
-            try:
                 # 2. Unduh gambar / transkripsi voice note (jika ada), lalu kirim ke LLM
                 if image_content is not None:
                     trigger_msg = await self._attach_image(msg, image_content, raw_msg)
@@ -300,11 +299,8 @@ class AIMessageHandler:
                         max_seconds=self._settings.ai_typing_max_seconds,
                     )
                 )
-            finally:
-                # 3. Typing OFF indicator (always executed in finally block)
-                await self._set_typing(msg.chat_jid, composing=False)
 
-            # 4. Reply to User
+            # 3. Reply to User
             await self._send_msg_uc.execute(chat_jid_str, response.text, quoted=quoted_target)
             logger.info(
                 "AI reply sent",
@@ -520,15 +516,6 @@ class AIMessageHandler:
     def _declared_image_size(cls, raw_msg: Any) -> int:
         size = getattr(cls._image_message_proto(raw_msg), "fileLength", 0)
         return size if isinstance(size, int) else 0
-
-    async def _set_typing(self, chat_jid: JID, composing: bool) -> None:
-        """Send typing presence indicator to chat if gateway is available."""
-        if not self._gateway:
-            return
-        try:
-            await self._gateway.send_chat_presence(chat_jid, composing=composing)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Failed to send chat presence", chat=str(chat_jid), error=str(exc))
 
     async def _is_bot_mentioned(self, msg: Message, text: str) -> bool:
         """Check if the bot itself was mentioned via JID metadata or text name."""
